@@ -1,115 +1,80 @@
 # Stacked
 
-Stacked is a mobile-first poker bankroll tracker that helps players log poker sessions, analyze long-term performance, and compete with friends through private groups and leaderboards. The application provides an easy way to track profit and loss, monitor bankroll growth, and compare results with other players.
+Mobile-first poker bankroll tracking for the web and iOS. Log sessions, track profit and loss, organize private groups, calculate payouts, and compare performance. The social feature branch adds opt-in profiles, follows, photo posts and rankings.
 
-## Features
+## Quick start
 
-- Track poker sessions with buy-in, cash-out, hours played, notes, and automatic profit/loss calculations
-- Dashboard with lifetime profit, monthly profit, win rate, hourly rate, average session profit, and performance charts
-- Global leaderboard comparing results across all users
-- Private group leaderboards to compete with friends
-- Create and join poker groups using shareable group codes
-- Calendar view with daily and monthly profit/loss history
-- Secure email/password authentication powered by Supabase
-- Progressive Web App (PWA) support for installation on iOS and Android devices
-
-## Technology Stack
-
-- React
-- Create React App
-- Supabase Authentication
-- Supabase PostgreSQL Database
-- Chart.js
-- Vercel
-
-## Installation
-
-Clone the repository:
+Requirements: Node.js 22, npm and a Supabase project with the Stacked database schema. Use an isolated staging project while testing.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/stacked.git
+git clone https://github.com/guzmanJoseph/stacked.git
 cd stacked
-```
-
-Install dependencies:
-
-```bash
+git checkout feature/stacked-social
 npm install
 ```
 
-## Environment Variables
-
-Create a `.env` file in the project root:
-
-```env
-REACT_APP_SUPABASE_URL=YOUR_SUPABASE_URL
-REACT_APP_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-```
-
-## Running the Application
-
-Start the development server:
+Copy `.env.example` to `.env` (PowerShell: `Copy-Item .env.example .env`). Fill in the Supabase project URL and its publishable or legacy anon key. Never place a service-role or secret API key in a browser environment variable.
 
 ```bash
 npm start
 ```
 
-Then open:
+Open http://localhost:3000. Restart the development server after changing environment variables.
 
-```
-http://localhost:3000
+## Project structure
+
+```text
+stacked/
+├── .github/workflows/   # Automated checks
+├── .vscode/             # Shared Deno/editor configuration
+├── docs/                # Setup and staging notes
+├── ios/                 # Native Capacitor/Xcode project
+├── public/              # Web assets and PWA manifest
+├── src/
+│   ├── components/      # Reusable UI and payout components
+│   ├── hooks/           # Session and payout state
+│   ├── pages/           # Application screens
+│   ├── services/        # Supabase, social media and ads
+│   ├── utils/           # Calculation and storage utilities
+│   ├── App.js
+│   └── supabaseClient.js
+├── supabase/
+│   ├── functions/       # Edge functions
+│   ├── migrations/      # Versioned database changes
+│   └── tests/           # Database security checks
+├── .env.example         # Safe configuration template
+├── capacitor.config.ts
+├── package.json
+└── package-lock.json
 ```
 
-## Building for Production
+`node_modules/`, `build/`, `.env` and Supabase CLI temporary files are local/generated and must not be committed. Keep `ios/` and `supabase/` in source control. The project needs only one checkout; if you accidentally clone another checkout inside it, move the nested folder elsewhere after checking for uncommitted work.
+
+## Database and storage
+
+See [social feature staging guide](docs/social.md) for the baseline schema assumptions, privacy controls, storage buckets, migrations and security tests. The social migrations extend an existing Stacked schema; they are not a full bootstrap of the original app.
+
+Supabase CLI link state is local. Explicitly link to the intended staging project before running any database push. If you apply migrations manually in SQL Editor, reconcile migration history before using the CLI for subsequent migrations. Do not run these migrations against production until validated.
+
+## Tests and builds
+
+```bash
+npm test -- --watchAll=false --runInBand
+npm run build
+```
+
+Use `npm ci` when the dependency lockfile is synchronized. If it reports a lockfile mismatch, run `npm install`, review the lockfile diff, then run `npm ci` again before committing that fix.
+
+## iOS
+
+Build the web bundle, then sync Capacitor. Xcode and macOS are required for native builds.
 
 ```bash
 npm run build
+npx cap sync ios
+npx cap open ios
 ```
 
 ## Deployment
 
-This application is configured for deployment on Vercel.
-
-Recommended Vercel settings:
-
-```
-Framework Preset: Create React App
-Root Directory: .
-Build Command: npm run build
-Output Directory: build
-Install Command: npm install
-```
-
-Add the following environment variables in your Vercel project:
-
-```
-REACT_APP_SUPABASE_URL
-REACT_APP_SUPABASE_ANON_KEY
-```
-
-## Project Structure
-
-```
-src/
-├── components/
-├── hooks/
-├── pages/
-├── utils/
-├── App.js
-├── Auth.js
-└── supabaseClient.js
-
-public/
-├── index.html
-├── manifest.json
-└── stacked.png
-```
-
-## Database
-
-The application uses Supabase with the following primary tables:
-
-- profiles
-- poker_sessions
-- groups
-- group_members
+The web app uses Create React App and Vercel (`build/` output). Set the browser-safe environment variables in the intended Vercel environment. Review staging and native regression tests before merging the social feature branch. Do not deploy production database changes separately from the coordinated client rollout.
