@@ -11,3 +11,6 @@ export const socialWrite = (action, args = {}) =>
   call('stacked_social_write', { action, args });
 export const socialRankings = (scope, groupKey = null, period = 'all') =>
   call('stacked_rankings', { scope, group_key: groupKey, period });
+
+export const rankingPreferences = (enabled = null) =>
+  call('stacked_ranking_preferences', { enabled });

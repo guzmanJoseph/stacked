@@ -1,5 +1,5 @@
 import { supabase } from '../supabaseClient';
-import { socialRead, socialWrite, socialRankings } from './social';
+import { socialRead, socialWrite, socialRankings, rankingPreferences } from './social';
 
 jest.mock('../supabaseClient', () => ({ supabase: { rpc: jest.fn() } }));
 
@@ -27,4 +27,10 @@ test('friends rank uses authorized aggregate endpoint', async () => {
 test('backend authorization errors are propagated', async () => {
   supabase.rpc.mockResolvedValue({ data: null, error: { message: 'Not authorized' } });
   await expect(socialWrite('like', { post_id: 'x' })).rejects.toThrow('Not authorized');
+});
+
+test('rankings consent is a separate explicit write', async () => {
+ supabase.rpc.mockResolvedValue({ data: { enabled: true }, error: null });
+ await rankingPreferences(true);
+ expect(supabase.rpc).toHaveBeenCalledWith('stacked_ranking_preferences', { enabled: true });
 });
