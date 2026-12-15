@@ -81,8 +81,9 @@ Deno.serve(async (req) => {
     const userId = user.id;
 
     // Storage objects must be removed before deleting their auth owner.
-    const avatars = admin.storage.from('stacked-avatars');
-    const { data: avatarBucket, error: avatarBucketError } = await admin.storage.getBucket('stacked-avatars');
+    for (const bucketName of ['stacked-avatars', 'stacked-post-media']) {
+    const avatars = admin.storage.from(bucketName);
+    const { data: avatarBucket, error: avatarBucketError } = await admin.storage.getBucket(bucketName);
     if (avatarBucketError && Number(avatarBucketError.statusCode) !== 404 && avatarBucketError.message !== 'Bucket not found') throw avatarBucketError;
     if (avatarBucket) {
       while (true) {
@@ -92,6 +93,8 @@ Deno.serve(async (req) => {
         const { error: removeError } = await avatars.remove(files.map(file => userId + '/' + file.name));
         if (removeError) throw removeError;
       }
+    }
+
     }
 
     /* =========================================
