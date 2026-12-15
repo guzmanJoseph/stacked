@@ -109,7 +109,7 @@
 .rich-photo-tile,.rich-add-photo{position:relative;aspect-ratio:1;min-width:0;overflow:hidden;border-radius:12px;background:var(--card)}
 .rich-photo-tile img{width:100%;height:100%;object-fit:cover;display:block}
 .rich-photo-tile button{position:absolute;top:5px;right:5px;background:#000b;color:white;width:29px;height:29px;border-radius:50%;font-size:20px;line-height:1}
-.rich-add-photo{border:1px dashed var(--border-strong);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;color:var(--green);font-size:12px;font-weight:700}
+.rich-add-photo{grid-column:1/-1;width:100%;aspect-ratio:auto;min-height:112px;padding:18px;border:1px dashed var(--border-strong);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;color:var(--green);font-size:12px;font-weight:700}
 .rich-add-photo i{font-size:26px}
 .rich-session-section{padding-top:12px;border-top:1px solid var(--border)}
 .rich-details-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0 14px}
