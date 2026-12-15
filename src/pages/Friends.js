@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { uploadAvatar, removeAvatar, validateAvatar } from '../services/avatar';
 import { socialRead, socialWrite } from '../services/social';
 import { fmt } from '../utils/calc';
 import './Dashboard.css';
@@ -62,7 +63,7 @@ function Post({ post, me, open, mutate, busy }) {
       </div></details>
     </header>
     <div className="social-session">
-      <div className="social-spade">♠</div><div className="social-grow"><strong>{post.session_type}</strong><small>{post.date || 'Session'} · {Number(post.hours || 0).toFixed(1)} hrs</small></div><Money value={post.pnl} />
+      <div className="social-grow"><strong>{post.session_type}</strong><small>{post.date || 'Session'} · {Number(post.hours || 0).toFixed(1)} hrs</small></div>{post.pnl != null && <Money value={post.pnl} />}
     </div>
     {post.caption && <p className="social-caption">{post.caption}</p>}
     <div className="social-actions">
@@ -80,27 +81,81 @@ function Post({ post, me, open, mutate, busy }) {
     </div>}
   </article>;
 }
-function ProfileEditor({ me, mutate, busy, cancel }) {
+function ProfileEditor({ me, user, mutate, busy, cancel }) {
   const [username, setUsername] = useState(me.profile?.username || me.username || '');
   const [display, setDisplay] = useState(me.profile?.display_name || '');
   const [bio, setBio] = useState(me.settings?.bio || '');
   const [avatar, setAvatar] = useState(me.settings?.avatar_url || '');
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [isPrivate, setPrivate] = useState(me.settings?.is_private ?? true);
   const [stats, setStats] = useState(me.settings?.share_stats ?? false);
-  return <form className="social-card social-form" onSubmit={async e => {
+  const picker = useRef(null);
+  const uploaded = useRef(null);
+  useEffect(() => {
+    if (!file) { setPreview(''); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  const choose = e => {
+    const chosen = e.target.files?.[0];
+    e.target.value = '';
+    if (!chosen) return;
+    try {
+      validateAvatar(chosen);
+      setFile(chosen);
+      setPhotoError('');
+      uploaded.current = null;
+    } catch (err) { setPhotoError(err.message); }
+  };
+  const save = async e => {
     e.preventDefault();
-    if (await mutate('settings', { username, display_name: display, bio, avatar_url: avatar, is_private: isPrivate, share_stats: stats }, 'Profile saved.')) cancel();
-  }}>
-    <h2>{me.profile ? 'Edit social profile' : 'Create your social profile'}</h2>
-    <p className="social-muted">Your existing sessions stay private. Choose what to share with others.</p>
-    <label>Username<input className="form-input" required minLength={3} maxLength={24} value={username} onChange={e => setUsername(e.target.value)} /></label>
-    <label>Display name<input className="form-input" maxLength={80} value={display} onChange={e => setDisplay(e.target.value)} /></label>
-    <label>Bio<textarea className="form-input" maxLength={300} value={bio} onChange={e => setBio(e.target.value)} /></label>
-    <label>Profile photo (HTTPS image URL, optional)<input className="form-input" type="url" maxLength={2048} value={avatar} onChange={e => setAvatar(e.target.value)} /></label>
-    <label className="social-check"><input type="checkbox" checked={isPrivate} onChange={e => setPrivate(e.target.checked)} /><span>Private account<small>Only approved followers can see your shared posts.</small></span></label>
-    <label className="social-check"><input type="checkbox" checked={stats} onChange={e => setStats(e.target.checked)} /><span>Share performance stats and rankings<small>Only sessions you explicitly share with results are counted. Public accounts also appear in Everyone rankings.</small></span></label>
-    <button className="social-pill primary" type="submit" disabled={busy}>Save profile</button>
-    {me.profile && <button className="social-pill" type="button" onClick={cancel}>Cancel</button>}
+    if (busy || saving) return;
+    setSaving(true); setPhotoError('');
+    try {
+      let url = avatar;
+      if (file) {
+        if (!uploaded.current) uploaded.current = await uploadAvatar(user.id, file);
+        url = uploaded.current;
+      }
+      if (await mutate('settings', { username, display_name: display, bio, avatar_url: url, is_private: isPrivate, share_stats: stats }, 'Profile saved.')) {
+        const previous = me.settings?.avatar_url;
+        if (previous && previous !== url) {
+          try { await removeAvatar(user.id, previous); } catch (err) { console.warn('Old profile photo cleanup failed:', err); }
+        }
+        cancel();
+      }
+    } catch (err) { setPhotoError(err.message); }
+    finally { setSaving(false); }
+  };
+  return <form className="social-form social-profile-editor" onSubmit={save}>
+    <div className="social-editor-heading"><h2>{me.profile ? 'Edit profile' : 'Make it yours'}</h2><p className="social-muted">{me.profile ? 'Update your public profile.' : 'Set up your profile to connect with friends.'}</p></div>
+    <div className="social-photo-picker">
+      <button type="button" className="social-photo-button" disabled={saving || busy} aria-label="Choose profile photo" onClick={() => picker.current?.click()}>
+        <Avatar person={{ username, avatar_url: preview || avatar }} large />
+        <span className="social-camera">{icon('camera')}</span>
+      </button>
+      <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={choose} />
+      <button type="button" className="social-text-button" disabled={saving || busy} onClick={() => picker.current?.click()}>{preview || avatar ? 'Change photo' : 'Add profile photo'}</button>
+      {(file || avatar) && <button type="button" className="social-muted" disabled={saving || busy} onClick={() => { setFile(null); setAvatar(''); uploaded.current = null; setPhotoError(''); }}>Remove photo</button>}
+      <small>Profile photos are public, even for private accounts.</small>
+      {photoError && <p role="alert" className="social-negative">{photoError}</p>}
+    </div>
+    <label>Username<input className="form-input" required minLength={3} maxLength={24} autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} placeholder="Your username" /></label>
+    <label>Name <small>Optional</small><input className="form-input" maxLength={80} value={display} onChange={e => setDisplay(e.target.value)} placeholder="Display name" /></label>
+    <label>Bio <small>Optional</small><textarea className="form-input" maxLength={300} value={bio} onChange={e => setBio(e.target.value)} placeholder="A little about you…" /></label>
+    <details className="social-privacy">
+      <summary>{icon('lock')} Privacy settings <span className="social-muted">{isPrivate ? 'Private' : 'Public'}</span>{icon('chevron-down')}</summary>
+      <div className="social-privacy-body">
+        <label className="social-check"><input type="checkbox" checked={isPrivate} onChange={e => setPrivate(e.target.checked)} /><span>Private account<small>Only approved followers see your shared posts.</small></span></label>
+        <label className="social-check"><input type="checkbox" checked={stats} onChange={e => setStats(e.target.checked)} /><span>Share results and rankings<small>Only explicitly shared financial results are included.</small></span></label>
+      </div>
+    </details>
+    <button className="social-pill primary social-save" type="submit" disabled={busy || saving}>{saving ? 'Saving…' : me.profile ? 'Save changes' : 'Create profile'}</button>
+    {me.profile && <button className="social-text-button" type="button" disabled={saving || busy} onClick={cancel}>Cancel</button>}
   </form>;
 }
 function ShareExisting({ sessions, mutate, busy, cancel }) {
@@ -121,7 +176,7 @@ function ShareExisting({ sessions, mutate, busy, cancel }) {
   </form>;
 }
 function Performance({ stats }) {
-  if (!stats) return <p className="social-card social-muted">Performance statistics are private.</p>;
+  if (!stats) return <p className="social-private-note">{icon('lock')} Performance stats are private</p>;
   let total = 0;
   const values = [0, ...(stats.history || []).map(s => { total += Number(s.pnl || 0); return total; })];
   const min = values.reduce((a,b) => Math.min(a,b),0), max = values.reduce((a,b) => Math.max(a,b),0);
@@ -190,55 +245,61 @@ export default function Friends({ user, sessions = [], initialProfile }) {
     finally { setBusy(false); }
   };
   const renderPost = post => <Post key={post.id} post={post} me={user.id} open={open} mutate={mutate} busy={busy} />;
-  const pager = <div className="social-row">{offset > 0 && <button type="button" className="social-pill" onClick={() => setOffset(v => Math.max(0, v - 50))}>Previous</button>}{more && <button type="button" className="social-pill" onClick={() => setOffset(v => v + 50)}>Next</button>}</div>;
+  const pager = (offset > 0 || more) && <div className="social-row">{offset > 0 && <button type="button" className="social-pill" onClick={() => setOffset(v => Math.max(0, v - 50))}>Previous</button>}{more && <button type="button" className="social-pill" onClick={() => setOffset(v => v + 50)}>Next</button>}</div>;
   const invite = async () => { const url = 'https://stacked-poker.vercel.app'; try { if (navigator.share) await navigator.share({ title: 'Stacked', url }); else { await navigator.clipboard.writeText(url); setMessage('Invite link copied.'); } } catch(e) { if (e.name !== 'AbortError') setError('Could not share the link. Visit ' + url); } };
   return <div className="page social-page">
-    <div className="social-header"><div><h1 className="page-title">{view === 'profile' ? 'Player profile' : view === 'search' ? 'Find friends' : view === 'notifications' ? 'Notifications' : 'Friends'}</h1><p className="social-muted">Your poker community</p></div>
-      <div className="social-row"><button type="button" className="social-icon" aria-label="Find friends" onClick={() => switchView('search')}>{icon('search')}</button><button type="button" className="social-icon" aria-label={'Notifications, ' + (me?.unread || 0) + ' unread'} onClick={() => switchView('notifications')}>{icon('bell')}{me?.unread > 0 && <span className="social-dot" />}</button><button type="button" className="social-icon" aria-label="My profile" onClick={() => open(user.id)}>{icon('user-circle')}</button></div>
-    </div>
-    <nav className="social-tabs" aria-label="Social pages">{[['feed','Feed'],['following','Following'],['followers','Followers']].map(([key,label]) => <button type="button" key={key} className={view === key && listTarget === user.id ? 'active' : ''} onClick={() => switchView(key)}>{label}</button>)}</nav>
+    <header className="social-header">
+      <div className="social-heading">
+        {view !== 'feed' && <button type="button" className="social-icon social-back-icon" aria-label="Back to feed" onClick={() => switchView('feed')}>{icon('arrow-left')}</button>}
+        <h1 className="page-title">{editor === 'profile' ? 'Edit profile' : editor === 'share' ? 'New post' : view === 'profile' ? (target === user.id ? 'My profile' : 'Profile') : view === 'search' ? 'Find friends' : view === 'notifications' ? 'Activity' : view === 'following' ? 'Following' : view === 'followers' ? 'Followers' : view === 'blocked' ? 'Blocked accounts' : 'Friends'}</h1>
+      </div>
+      {me?.profile && !editor && <div className="social-header-actions">
+        {view !== 'search' && <button type="button" className="social-icon" aria-label="Find friends" onClick={() => switchView('search')}>{icon('search')}</button>}
+        {view !== 'notifications' && <button type="button" className="social-icon" aria-label={'Notifications, ' + (me?.unread || 0) + ' unread'} onClick={() => switchView('notifications')}>{icon('bell')}{me?.unread > 0 && <span className="social-dot" />}</button>}
+        {!(view === 'profile' && target === user.id) && <button type="button" className="social-icon social-my-avatar" aria-label="My profile" onClick={() => open(user.id)}><Avatar person={me.profile}/></button>}
+      </div>}
+    </header>
     {error && <div role="alert" className="social-card social-negative">{error} <button type="button" className="social-pill" onClick={() => setRevision(v => v + 1)}>Retry</button></div>}
     {message && <p role="status" className="social-positive">{message}</p>}
     {view === 'search' && me?.profile && <input className="form-input" aria-label="Search by username or display name" placeholder="Search by username or name" value={query} onChange={e => setQuery(e.target.value)} />}
     {((loadedKey !== requestKey) || (loading && !me)) && !editor && !error ? <div role="status" aria-label="Loading social data" className="social-skeletons"><div/><div/><div/></div> :
-      me && (!me.profile || editor === 'profile') ? <ProfileEditor key={me.profile?.id || 'new'} me={me} mutate={mutate} busy={busy} cancel={() => setEditor(null)} /> :
+      me && (!me.profile || editor === 'profile') ? <ProfileEditor key={me.profile?.id || 'new'} me={me} user={user} mutate={mutate} busy={busy} cancel={() => setEditor(null)} /> :
       editor === 'share' ? <ShareExisting sessions={sessions} mutate={mutate} busy={busy} cancel={() => setEditor(null)} /> :
       me?.profile && <>
       {view === 'feed' && <>
-        <div className="social-stories"><button type="button" onClick={() => switchView('search')}><span className="social-avatar">+</span><small>Add friend</small></button>{following.map(p => <button type="button" key={p.id} onClick={() => open(p.id)}><Avatar person={p}/><small>{nameOf(p)}</small></button>)}</div>
-        <button className="social-pill primary" type="button" onClick={() => setEditor('share')}>{icon('plus')} Share a session</button>
-        {Array.isArray(payload) && payload.length ? payload.map(renderPost) : <div className="social-card social-empty"><h2>You're all caught up</h2><p>Find friends or share a session to get started.</p><button className="social-pill" type="button" onClick={() => switchView('search')}>Find friends</button></div>}{pager}
+        {following.length > 0 && <div className="social-stories" aria-label="People you follow">{following.map(p => <button type="button" key={p.id} onClick={() => open(p.id)}><Avatar person={p}/><small>{nameOf(p)}</small></button>)}</div>}
+        <button className="social-compose" type="button" onClick={() => setEditor('share')}><Avatar person={me.profile}/><span>Share a session…</span>{icon('plus')}</button>
+        {Array.isArray(payload) && payload.length ? <div className="social-feed">{payload.map(renderPost)}</div> : <div className="social-empty"><span className="social-empty-icon">{icon('users')}</span><h2>Your feed starts here</h2><p>Follow friends to see the sessions they share.</p><button className="social-pill primary" type="button" onClick={() => switchView('search')}>Find friends</button></div>}{pager}
       </>}
       {view === 'search' && <>
         <button className="social-card social-invite" type="button" onClick={invite}>{icon('users-plus')} Invite friends {icon('chevron-right')}</button>
         <h2>{query ? 'Search results' : 'Discover players'}</h2>
-        {(Array.isArray(payload) ? payload : []).map(p => <div className="social-card social-row" key={p.id}><PersonLink person={p} open={open}/><FollowButton person={p} mutate={mutate} busy={busy}/></div>)}
+        {(Array.isArray(payload) ? payload : []).map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/><FollowButton person={p} mutate={mutate} busy={busy}/></div>)}
         {Array.isArray(payload) && !payload.length && <p className="social-muted">No matching social profiles.</p>}
       </>}
       {(view === 'following' || view === 'followers') && <>
         <h2>{listTarget === user.id ? 'Your ' : 'Player '}{view}</h2>
-        {(Array.isArray(payload) ? payload : []).map(p => <div className="social-card social-row" key={p.id}><PersonLink person={p} open={open}/>{p.id !== user.id && <FollowButton person={p} mutate={mutate} busy={busy}/>}
+        {(Array.isArray(payload) ? payload : []).map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/>{p.id !== user.id && <FollowButton person={p} mutate={mutate} busy={busy}/>}
           {view === 'followers' && listTarget === user.id && <button className="social-pill" type="button" disabled={busy} onClick={() => mutate('remove_follower', { user_id: p.id })}>Remove</button>}</div>)}
         {Array.isArray(payload) && !payload.length && <p className="social-muted">No players to show.</p>}
       </>}
       {view === 'profile' && payload && (payload.profile ? <>
-        <button type="button" className="social-back" onClick={() => switchView('feed')}>{icon('arrow-left')} Back to feed</button>
         <section className="social-card social-profile">
-          <div className="social-row"><Avatar person={payload.profile} large/><div className="social-grow"><h2>{nameOf(payload.profile)}</h2><p className="social-muted">{payload.profile.display_name}</p><div className="social-row social-counts"><button type="button" disabled={!payload.can_view} onClick={() => switchView('followers', target)}><strong>{payload.profile.followers ?? '—'}</strong><small>Followers</small></button><button type="button" disabled={!payload.can_view} onClick={() => switchView('following', target)}><strong>{payload.profile.following ?? '—'}</strong><small>Following</small></button></div></div></div>
+          <div className="social-row"><Avatar person={payload.profile} large/><div className="social-grow"><h2>{nameOf(payload.profile)}</h2>{payload.profile.display_name !== payload.profile.username && <p className="social-muted">{payload.profile.display_name}</p>}<div className="social-row social-counts"><button type="button" disabled={!payload.can_view} onClick={() => switchView('followers', target)}><strong>{payload.profile.followers ?? '—'}</strong><small>Followers</small></button><button type="button" disabled={!payload.can_view} onClick={() => switchView('following', target)}><strong>{payload.profile.following ?? '—'}</strong><small>Following</small></button></div></div></div>
           {payload.profile.bio && <p className="social-caption">{payload.profile.bio}</p>}
-          {target === user.id ? <div className="social-row"><button type="button" className="social-pill primary" onClick={() => setEditor('profile')}>Edit profile</button><button type="button" className="social-pill" onClick={() => switchView('blocked')}>Blocked users</button></div> :
-            <div className="social-row"><FollowButton person={payload.profile} mutate={mutate} busy={busy}/><button type="button" className="social-pill" disabled={busy} onClick={async () => { if (window.confirm('Block this player?') && await mutate('block', { user_id: target })) switchView('feed'); }}>Block</button></div>}
+          <div className="social-profile-actions">{target === user.id ? <button type="button" className="social-pill" onClick={() => setEditor('profile')}>Edit profile</button> : <FollowButton person={payload.profile} mutate={mutate} busy={busy}/>}
+          <details className="social-menu"><summary aria-label="Profile options">•••</summary><div>{target === user.id ? <button type="button" onClick={() => switchView('blocked')}>Blocked accounts</button> : <button type="button" disabled={busy} onClick={async () => { if (window.confirm('Block this player?') && await mutate('block', { user_id: target })) switchView('feed'); }}>Block player</button>}</div></details></div>
         </section>
         {payload.can_view ? <><Performance stats={payload.stats}/><div className="social-row"><h2 className="social-grow">Shared sessions</h2>{target === user.id && <button type="button" className="social-pill" onClick={() => setEditor('share')}>Share</button>}</div>{payload.posts.map(renderPost)}{!payload.posts.length && <p className="social-muted">No shared sessions yet.</p>}{pager}</> : <p className="social-card">This account is private. Follow to request access.</p>}
       </> : <p className="social-card">This profile is unavailable.</p>)}
       {view === 'notifications' && <>
         <div className="social-row"><h2 className="social-grow">Activity</h2><button className="social-pill" type="button" disabled={busy} onClick={() => mutate('read_notifications')}>Mark all read</button></div>
         {requests.length > 0 && <h3>Follow requests</h3>}
-        {requests.map(p => <div className="social-card social-row" key={p.id}><PersonLink person={p} open={open}/><button type="button" className="social-pill primary" disabled={busy} onClick={() => mutate('accept', { user_id: p.id })}>Accept</button><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('decline', { user_id: p.id })}>Decline</button></div>)}
-        {(Array.isArray(payload) ? payload : []).map(n => <div className={'social-card social-row' + (!n.read_at ? ' unread' : '')} key={n.id}>{n.actor && <PersonLink person={n.actor} open={open}/>}<span className="social-grow">{events[n.kind]}<small className="social-muted social-block">{dateText(n.created_at)}</small></span></div>)}
+        {requests.map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/><button type="button" className="social-pill primary" disabled={busy} onClick={() => mutate('accept', { user_id: p.id })}>Accept</button><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('decline', { user_id: p.id })}>Decline</button></div>)}
+        {(Array.isArray(payload) ? payload : []).map(n => <div className={'social-list-row social-row' + (!n.read_at ? ' unread' : '')} key={n.id}>{n.actor && <PersonLink person={n.actor} open={open}/>}<span className="social-grow">{events[n.kind]}<small className="social-muted social-block">{dateText(n.created_at)}</small></span></div>)}
         {!requests.length && Array.isArray(payload) && !payload.length && <p className="social-muted">No new activity.</p>}
       </>}
-      {view === 'blocked' && <><h2>Blocked players</h2>{(Array.isArray(payload) ? payload : []).map(p => <div className="social-card social-row" key={p.id}><strong className="social-grow">{nameOf(p)}</strong><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('unblock', { user_id: p.id })}>Unblock</button></div>)}{!payload?.length && <p className="social-muted">No blocked players.</p>}</>}
+      {view === 'blocked' && <><h2>Blocked players</h2>{(Array.isArray(payload) ? payload : []).map(p => <div className="social-list-row social-row" key={p.id}><strong className="social-grow">{nameOf(p)}</strong><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('unblock', { user_id: p.id })}>Unblock</button></div>)}{!payload?.length && <p className="social-muted">No blocked players.</p>}</>}
     </>}
   </div>;
 }

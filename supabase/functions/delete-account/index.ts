@@ -80,6 +80,20 @@ Deno.serve(async (req) => {
 
     const userId = user.id;
 
+    // Storage objects must be removed before deleting their auth owner.
+    const avatars = admin.storage.from('stacked-avatars');
+    const { data: avatarBucket, error: avatarBucketError } = await admin.storage.getBucket('stacked-avatars');
+    if (avatarBucketError && Number(avatarBucketError.statusCode) !== 404 && avatarBucketError.message !== 'Bucket not found') throw avatarBucketError;
+    if (avatarBucket) {
+      while (true) {
+        const { data: files, error: listError } = await avatars.list(userId, { limit: 100 });
+        if (listError) throw listError;
+        if (!files?.length) break;
+        const { error: removeError } = await avatars.remove(files.map(file => userId + '/' + file.name));
+        if (removeError) throw removeError;
+      }
+    }
+
     /* =========================================
        DELETE POKER SESSIONS
 
