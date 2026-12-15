@@ -209,7 +209,7 @@ create function public.stacked_social_write(action text, args jsonb default '{}'
  if me is null then raise exception 'Authentication required'; end if;
  if action='settings' then
   handle:=trim(coalesce(args->>'username',''));
-  if handle !~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{2,23} letters, numbers, dots, dashes or underscores'; end if;
+  if handle !~ '^[A-Za-z0-9_][A-Za-z0-9_.-]{2,23}$' then raise exception 'Username must be 3–24 letters, numbers, dots, dashes or underscores'; end if;
   insert into public.profiles(id,username,display_name,email)
   select me,handle,coalesce(nullif(left(trim(args->>'display_name'),80),''),handle),email from auth.users where id=me
   on conflict(id) do update set username=excluded.username,display_name=excluded.display_name;
@@ -291,120 +291,6 @@ create function public.stacked_rankings(scope text, group_key text default null,
  if me is null then raise exception 'Authentication required'; end if;
  since:=case period when 'week' then date_trunc('week',timezone('America/New_York',now()))::date when 'month' then date_trunc('month',timezone('America/New_York',now()))::date when 'year' then date_trunc('year',timezone('America/New_York',now()))::date when 'all' then '-infinity'::date else null end;
  if since is null or scope is null or scope not in ('everyone','friends','groups') then raise exception 'Invalid ranking filter'; end if;
- if scope='groups' and not exists(select 1 from public.group_members m where m.user_id=me and m.group_id::text=group_key) then raise exception 'Group membership required'; end if;
- select coalesce(jsonb_agg(to_jsonb(r) order by r.total_profit desc,r.user_id),'[]'::jsonb) into result from (
-  select s.user_id,p.username,p.display_name,coalesce(sum(s.pnl),0) total_profit,count(*) sessions,coalesce(sum(s.hours),0) hours
-  from public.poker_sessions s left join public.profiles p on p.id=s.user_id
-  where s.date::date>=since and not public.stacked_social_blocked(me,s.user_id) and (
-   (scope='groups' and s.group_id::text=group_key and exists(select 1 from public.group_members m where m.group_id::text=group_key and m.user_id=s.user_id))
-   or (scope in ('everyone','friends') and exists(select 1 from public.stacked_social_posts sp join public.stacked_social_settings ss on ss.user_id=sp.author_id
-    where sp.session_id=s.id::text and sp.author_id=s.user_id and sp.share_profit and ss.share_stats
-    and public.stacked_social_can_view(me,s.user_id)
-    and ((scope='everyone' and (not ss.is_private or s.user_id=me)) or (scope='friends' and (s.user_id=me or exists(select 1 from public.stacked_follows f where f.follower_id=me and f.followed_id=s.user_id and f.status='accepted')))))))
-  group by s.user_id,p.username,p.display_name order by total_profit desc,s.user_id limit 100
- ) r;
- return result;
- end $$;
-
-create function public.stacked_social_cleanup_session() returns trigger
- language plpgsql security definer set search_path='' as $$
- begin
- delete from public.stacked_social_posts where session_id=old.id::text and author_id=old.user_id;
- return old;
- end $$;
-create trigger stacked_social_cleanup_session after delete on public.poker_sessions
- for each row execute function public.stacked_social_cleanup_session();
-
--- SECURITY DEFINER helpers must never be callable by clients.
-revoke all on function public.stacked_social_blocked(uuid,uuid), public.stacked_social_can_view(uuid,uuid),
- public.stacked_social_person(uuid,uuid),public.stacked_social_can_post(uuid,uuid),
- public.stacked_social_post_json(uuid,uuid),public.stacked_social_notify(uuid,uuid,text,uuid),
- public.stacked_social_cleanup_session() from public,anon,authenticated;
-revoke all on function public.stacked_social_read(text,jsonb),public.stacked_social_write(text,jsonb),public.stacked_rankings(text,text,text) from public,anon,authenticated;
-grant execute on function public.stacked_social_read(text,jsonb),public.stacked_social_write(text,jsonb),public.stacked_rankings(text,text,text) to authenticated;
-commit;
- then raise exception 'Username must be 3–24 letters, numbers, dots, dashes or underscores'; end if;
-  insert into public.profiles(id,username,display_name,email)
-  select me,handle,nullif(trim(args->>'display_name'),''),email from auth.users where id=me
-  on conflict(id) do update set username=excluded.username,display_name=excluded.display_name;
-  insert into public.stacked_social_settings(user_id,bio,avatar_url,is_private,share_stats)
-  values(me,coalesce(args->>'bio',''),nullif(trim(args->>'avatar_url'),''),coalesce((args->>'is_private')::boolean,true),coalesce((args->>'share_stats')::boolean,false))
-  on conflict(user_id) do update set bio=excluded.bio,avatar_url=excluded.avatar_url,is_private=excluded.is_private,share_stats=excluded.share_stats;
-  return '{}'::jsonb;
- end if;
- if action='read_notifications' then
-  update public.stacked_social_notifications set read_at=now() where recipient_id=me and read_at is null;
-  return '{}'::jsonb;
- end if;
- if not exists(select 1 from public.stacked_social_settings where user_id=me) then raise exception 'Set up your social profile first'; end if;
- if action in ('follow','unfollow','accept','decline','remove_follower','block','unblock') then
-  target:=(args->>'user_id')::uuid;
-  if target is null or target=me then raise exception 'Invalid player'; end if;
-  -- serialize relationship changes, including concurrent blocks and follow requests.
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(least(me::text,target::text)||greatest(me::text,target::text),0));
-  if action='block' then
-   if not exists(select 1 from public.stacked_social_settings where user_id=target) then raise exception 'Player not available'; end if;
-   insert into public.stacked_blocks values(me,target) on conflict do nothing;
-   delete from public.stacked_follows where (follower_id=me and followed_id=target) or (follower_id=target and followed_id=me);
-   delete from public.stacked_social_notifications where (recipient_id=me and actor_id=target) or (recipient_id=target and actor_id=me);
-  elsif action='unblock' then delete from public.stacked_blocks where blocker_id=me and blocked_id=target;
-  else
-   if public.stacked_social_blocked(me,target) then raise exception 'Player not available'; end if;
-   if action='follow' then
-    select case when is_private then 'pending' else 'accepted' end into state from public.stacked_social_settings where user_id=target;
-    if state is null then raise exception 'Player not available'; end if;
-    insert into public.stacked_follows(follower_id,followed_id,status) values(me,target,state) on conflict do nothing;
-    get diagnostics changed=row_count;
-    if changed>0 then perform public.stacked_social_notify(target,me,case when state='pending' then 'request' else 'follow' end); end if;
-   elsif action='unfollow' then delete from public.stacked_follows where follower_id=me and followed_id=target;
-   elsif action='accept' then
-    update public.stacked_follows set status='accepted' where follower_id=target and followed_id=me and status='pending';
-    get diagnostics changed=row_count;
-    if changed>0 then perform public.stacked_social_notify(target,me,'accepted'); end if;
-   elsif action='decline' then delete from public.stacked_follows where follower_id=target and followed_id=me and status='pending';
-   elsif action='remove_follower' then delete from public.stacked_follows where follower_id=target and followed_id=me;
-   end if;
-  end if;
- elsif action='publish' then
-  if not exists(select 1 from public.poker_sessions where id::text=args->>'session_id' and user_id=me) then raise exception 'Session not available'; end if;
-  insert into public.stacked_social_posts(author_id,session_id,caption,session_type,share_profit)
-  values(me,args->>'session_id',coalesce(args->>'caption',''),coalesce(nullif(trim(args->>'session_type'),''),'Poker session'),coalesce((args->>'share_profit')::boolean,false))
-  on conflict(author_id,session_id) do update set caption=excluded.caption,session_type=excluded.session_type,share_profit=excluded.share_profit;
- elsif action in ('delete','hide','report','like','unlike','comment','delete_comment') then
-  post:=(args->>'post_id')::uuid;
-  select author_id into owner_id from public.stacked_social_posts where id=post;
-  if action='delete' then
-   delete from public.stacked_social_posts where id=post and author_id=me;
-  elsif action='delete_comment' then
-   delete from public.stacked_social_comments where id=(args->>'comment_id')::uuid and post_id=post and (user_id=me or owner_id=me);
-  else
-   if not public.stacked_social_can_post(me,post) then raise exception 'Post not available'; end if;
-   if action='hide' then insert into public.stacked_social_hidden values(me,post) on conflict do nothing;
-   elsif action='report' then insert into public.stacked_social_reports(user_id,post_id,reason) values(me,post,args->>'reason') on conflict do nothing;
-   elsif action='like' then
-    insert into public.stacked_social_likes values(post,me) on conflict do nothing;
-    get diagnostics changed=row_count;
-    if changed>0 then perform public.stacked_social_notify(owner_id,me,'like',post); end if;
-   elsif action='unlike' then delete from public.stacked_social_likes where post_id=post and user_id=me;
-   elsif action='comment' then
-    insert into public.stacked_social_comments(post_id,user_id,body) values(post,me,trim(args->>'body'));
-    perform public.stacked_social_notify(owner_id,me,'comment',post);
-   end if;
-  end if;
- else raise exception 'Unknown social write';
- end if;
- return '{}'::jsonb;
- end $$;
-
--- Return aggregates only. Group membership is an existing sharing boundary;
--- Everyone and Friends use financial-opt-in shared posts only.
-create function public.stacked_rankings(scope text, group_key text default null, period text default 'all') returns jsonb
- language plpgsql stable security definer set search_path='' as $$
- declare me uuid:=auth.uid(); since date; result jsonb;
- begin
- if me is null then raise exception 'Authentication required'; end if;
- since:=case period when 'week' then date_trunc('week',current_date)::date when 'month' then date_trunc('month',current_date)::date when 'year' then date_trunc('year',current_date)::date when 'all' then '-infinity'::date else null end;
- if since is null or scope not in ('everyone','friends','groups') then raise exception 'Invalid ranking filter'; end if;
  if scope='groups' and not exists(select 1 from public.group_members m where m.user_id=me and m.group_id::text=group_key) then raise exception 'Group membership required'; end if;
  select coalesce(jsonb_agg(to_jsonb(r) order by r.total_profit desc,r.user_id),'[]'::jsonb) into result from (
   select s.user_id,p.username,p.display_name,coalesce(sum(s.pnl),0) total_profit,count(*) sessions,coalesce(sum(s.hours),0) hours
