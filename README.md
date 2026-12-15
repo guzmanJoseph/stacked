@@ -34,7 +34,7 @@ stacked/
 │   ├── components/      # Reusable UI and payout components
 │   ├── hooks/           # Session and payout state
 │   ├── pages/           # Application screens
-│   ├── services/        # Supabase, social media and ads
+│   ├── services/        # Supabase and social media
 │   ├── utils/           # Calculation and storage utilities
 │   ├── App.js
 │   └── supabaseClient.js
@@ -78,3 +78,5 @@ npx cap open ios
 ## Deployment
 
 The web app uses Create React App and Vercel (`build/` output). Set the browser-safe environment variables in the intended Vercel environment. Review staging and native regression tests before merging the social feature branch. Do not deploy production database changes separately from the coordinated client rollout.
+
+This release removes AdMob. Run `npm install` and `npx cap sync ios` to remove the native advertising plugin from existing checkouts. Review App Store privacy disclosures against the final archived build.
