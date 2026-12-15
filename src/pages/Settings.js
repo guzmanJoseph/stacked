@@ -17,8 +17,10 @@ export default function Settings({
     const [deletingAccount, setDeletingAccount] = useState(false);
     const [deleteMessage, setDeleteMessage] = useState('');
 
+  const [profileUsername, setProfileUsername] = useState(null);
+
   const currentUsername =
-    user?.user_metadata?.username ||
+    profileUsername || user?.user_metadata?.username ||
     user?.user_metadata?.display_name ||
     email.split('@')[0];
 
@@ -38,6 +40,13 @@ export default function Settings({
     setUsername(currentUsername);
   }, [currentUsername]);
 
+  useEffect(() => {
+    let active = true;
+    supabase.from('profiles').select('username').eq('id', user.id).maybeSingle()
+      .then(({ data }) => { if (active && data?.username) setProfileUsername(data.username); });
+    return () => { active = false; };
+  }, [user.id]);
+
   async function handleSaveUsername() {
   const cleanUsername = username.trim();
 
@@ -52,6 +61,11 @@ export default function Settings({
     setUsernameMessage(
       'Username must be at least 3 characters.'
     );
+    return;
+  }
+
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{2,23}$/.test(cleanUsername)) {
+    setUsernameMessage('Use 3–24 letters, numbers, dots, dashes or underscores.');
     return;
   }
 
@@ -113,6 +127,7 @@ export default function Settings({
       await onUsernameUpdated();
     }
 
+    setProfileUsername(cleanUsername);
     setEditingUsername(false);
 
     setUsernameMessage(

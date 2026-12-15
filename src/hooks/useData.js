@@ -6,29 +6,37 @@ const emptyData = {
 };
 
 export function useData(user) {
-  const [data, setData] = useState(emptyData);
+  const [storedData, setData] = useState(emptyData);
+  const [dataOwner, setDataOwner] = useState(null);
+  const userId = user?.id;
+  const data = dataOwner === userId ? storedData : emptyData;
 
   useEffect(() => {
+    let active = true;
+    setData(emptyData);
+    setDataOwner(null);
     async function loadUserData() {
-      if (!user) return;
+      if (!userId) return;
 
       const { data: poker, error } = await supabase
         .from('poker_sessions')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .order('created_at', { ascending: false });
 
       if (error) {
         console.error('Poker load error:', error);
       }
 
-      setData({
-        poker: poker || [],
-      });
+      if (active) {
+        setData({ poker: poker || [] });
+        setDataOwner(userId);
+      }
     }
 
     loadUserData();
-  }, [user]);
+    return () => { active = false; };
+  }, [userId]);
 
   const addPoker = useCallback(
     async ({ opp, buyin, cashout, hours, date, group_id }) => {
@@ -62,6 +70,7 @@ export function useData(user) {
         ...prev,
         poker: [inserted, ...prev.poker],
       }));
+      return inserted;
     },
     [user]
   );
@@ -109,6 +118,7 @@ export function useData(user) {
       ...prev,
       poker: prev.poker.map((p) => (p.id === id ? updated : p)),
     }));
+    return updated;
   }, []);
 
   const stats = useCallback(() => {

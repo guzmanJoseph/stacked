@@ -11,6 +11,11 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
   const [date, setDate] = useState(initialBet?.date || today());
   const [groupId, setGroupId] = useState(initialBet?.group_id || '');
   const [groups, setGroups] = useState([]);
+  const [share, setShare] = useState(false);
+  const [shareProfit, setShareProfit] = useState(false);
+  const [sessionType, setSessionType] = useState('Poker session');
+  const [caption, setCaption] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     async function loadGroups() {
@@ -25,10 +30,11 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
     if (user?.id) loadGroups();
   }, [user]);
 
-  const handleSubmit = () => {
-    if (!buyin || !cashout) return;
-
-    onSubmit({
+  const handleSubmit = async () => {
+    if (saving || buyin === '' || cashout === '' || !Number.isFinite(Number(buyin)) || !Number.isFinite(Number(cashout))) return;
+    setSaving(true);
+    try {
+      await onSubmit({
       type: 'poker',
       opp: opp.trim() || 'Poker session',
       buyin: Number(buyin),
@@ -36,7 +42,11 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
       hours: hours ? Number(hours) : null,
       date,
       group_id: groupId || null,
-    });
+      social: { share: !initialBet && share, share_profit: shareProfit, session_type: sessionType, caption },
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -88,8 +98,19 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
           <input className="form-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
 
-        <button className="submit-btn" onClick={handleSubmit}>Save session</button>
-        <button className="cancel-btn" onClick={onClose}>Cancel</button>
+        {!initialBet && <div className="form-group">
+          <label className="form-label" style={{display:'flex',alignItems:'center',gap:8}}>
+            <input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} /> Share this session on Friends
+          </label>
+          {share && <>
+            <p className="form-label">Your social profile's privacy settings apply. Buy-in, cash-out and private notes are never included. Create a social profile in Friends first.</p>
+            <Field label="Public session type"><input className="form-input" maxLength={80} value={sessionType} onChange={e => setSessionType(e.target.value)} /></Field>
+            <Field label="Public caption"><textarea className="form-input" maxLength={1000} value={caption} onChange={e => setCaption(e.target.value)} /></Field>
+            <label className="form-label" style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={shareProfit} onChange={e => setShareProfit(e.target.checked)} /> Include net profit/loss</label>
+          </>}
+        </div>}
+        <button className="submit-btn" disabled={saving} onClick={handleSubmit}>{saving ? 'Saving…' : 'Save session'}</button>
+        <button className="cancel-btn" disabled={saving} onClick={onClose}>Cancel</button>
       </div>
     </div>
   );

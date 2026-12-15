@@ -27,6 +27,7 @@ import SharedGame from './pages/SharedGame';
 import Settings from './pages/Settings';
 
 import AddModal from './components/AddModal';
+import { socialWrite } from './services/social';
 
 
 /* =========================================
@@ -48,6 +49,11 @@ const NAV = [
     id: 'payouts',
     icon: 'ti-cash',
     label: 'Payouts',
+  },
+  {
+    id: 'friends',
+    icon: 'ti-users',
+    label: 'Friends',
   },
   {
     id: 'leaderboard',
@@ -137,6 +143,8 @@ export default function App() {
 
   const [tab, setTab] =
     useState('dashboard');
+
+  const [socialProfileId, setSocialProfileId] = useState(null);
 
   const [previousTab, setPreviousTab] =
     useState('dashboard');
@@ -332,26 +340,33 @@ useEffect(() => {
   }
 
 
-  function handleSubmit(entry) {
-    const {
-      type,
-      ...cleanEntry
-    } = entry;
-
-    if (
-      editingEntry?.type === 'poker'
-    ) {
-      editPoker(
-        editingEntry.id,
-        cleanEntry
-      );
-    } else {
-      addPoker(entry);
+  async function handleSubmit(entry) {
+    const { social, ...cleanEntry } = entry;
+    delete cleanEntry.type;
+    const saved = editingEntry?.type === 'poker'
+      ? await editPoker(editingEntry.id, cleanEntry)
+      : await addPoker(cleanEntry);
+    if (!saved) return false;
+    if (social?.share) {
+      try {
+        await socialWrite('publish', {
+          session_id: String(saved.id),
+          session_type: social.session_type,
+          caption: social.caption,
+          share_profit: social.share_profit,
+        });
+      } catch (error) {
+        alert('Session saved privately. Sharing failed: ' + error.message + '. You can retry in Friends > Share a session.');
+      }
     }
-
     resetModal();
+    return true;
   }
 
+  function openSocialProfile(id) {
+    setSocialProfileId(id);
+    setTab('friends');
+  }
 
   /* =========================================
      LOGOUT
@@ -362,6 +377,7 @@ useEffect(() => {
 
     resetModal();
 
+    setSocialProfileId(null);
     setTab('dashboard');
   }
 
@@ -650,6 +666,7 @@ if (isResetPasswordPage) {
         {tab === 'leaderboard' && (
           <Leaderboard
             user={session.user}
+            onProfile={openSocialProfile}
           />
         )}
 
@@ -658,7 +675,10 @@ if (isResetPasswordPage) {
 
         {tab === 'friends' && (
           <Friends
+            key={session.user.id + ':' + (socialProfileId || 'feed')}
             user={session.user}
+            sessions={data.poker}
+            initialProfile={socialProfileId}
           />
         )}
 
@@ -768,9 +788,10 @@ if (isResetPasswordPage) {
                   : ''
               }`}
               type="button"
-              onClick={() =>
-                setTab(n.id)
-              }
+              onClick={() => {
+                if (n.id === 'friends') setSocialProfileId(null);
+                setTab(n.id);
+              }}
               aria-current={
                 tab === n.id
                   ? 'page'
