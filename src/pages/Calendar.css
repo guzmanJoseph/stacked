@@ -128,3 +128,61 @@
   text-align: center;
   padding: 20px;
 }
+.calendar-page .month-report {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 18px;
+  padding: 15px;
+  border: 1px solid color-mix(in srgb,var(--green) 24%,var(--border));
+  border-radius: 18px;
+  background: radial-gradient(ellipse at 0 0,color-mix(in srgb,var(--green) 11%,transparent),transparent 72%),var(--card);
+}
+.calendar-page .month-report-copy {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  min-width:0;
+}
+.calendar-page .month-report-icon {
+  display:grid;
+  place-items:center;
+  width:38px;
+  height:38px;
+  flex:0 0 38px;
+  border-radius:12px;
+  color:var(--green);
+  background:color-mix(in srgb,var(--green) 14%,transparent);
+  font-size:1.1rem;
+}
+.calendar-page .month-report-copy>div { display:grid; gap:3px; min-width:0; }
+.calendar-page .month-report-copy strong { font-size:.94rem; }
+.calendar-page .month-report-copy small,.calendar-page .month-report-result small { color:var(--muted); font-size:.76rem; }
+.calendar-page .month-report-button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  min-height:42px;
+  padding:0 13px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  color:var(--green);
+  background:color-mix(in srgb,var(--card2) 75%,transparent);
+  font-size:.84rem;
+  font-weight:650;
+}
+.calendar-page .month-report-result {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  padding-top:11px;
+  border-top:1px solid var(--border);
+}
+.calendar-page .month-report-result>span { display:grid; gap:4px; min-width:0; }
+.calendar-page .month-report-result>span+span { padding-left:10px; border-left:1px solid var(--border); }
+.calendar-page .month-report-result strong { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.calendar-page .month-report-result>span:nth-child(2) strong { color:var(--green); }
+@media(max-width:360px) {
+ .calendar-page .month-report-result { grid-template-columns:1fr; gap:9px; }
+ .calendar-page .month-report-result>span+span { padding:8px 0 0; border:0; border-top:1px solid var(--border); }
+}

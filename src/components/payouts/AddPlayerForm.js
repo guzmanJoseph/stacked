@@ -1,3 +1,4 @@
+import {fmt} from '../../utils/calc';
 import React, { useState } from 'react';
 
 export default function AddPlayerForm({
@@ -41,7 +42,7 @@ export default function AddPlayerForm({
       >
         <input
           type="text"
-          placeholder="Player name"
+          aria-label="Player name" required placeholder="Player name"
           value={playerName}
           onChange={(e) =>
             setPlayerName(e.target.value)
@@ -53,7 +54,7 @@ export default function AddPlayerForm({
             Buy-in
 
             <input
-              type="number"
+              type="number" inputMode="decimal"
               step="0.01"
               min="0"
               placeholder="0.00"
@@ -68,7 +69,7 @@ export default function AddPlayerForm({
             Cash-out
 
             <input
-              type="number"
+              type="number" inputMode="decimal"
               step="0.01"
               min="0"
               placeholder="0.00"
@@ -79,7 +80,7 @@ export default function AddPlayerForm({
             />
           </label>
         </div>
-
+        {buyin!==''&&cashout!==''&&<output aria-live="polite">Net · {fmt(Number(cashout)-Number(buyin))}</output>}
         <button type="submit">
           Add Player
         </button>

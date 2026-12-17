@@ -1,3 +1,4 @@
+import HomeSocial from './HomeSocial';
 import React, { useMemo, useState } from 'react';
 import { Line } from 'react-chartjs-2';
 import {
@@ -11,7 +12,8 @@ import {
 } from 'chart.js';
 
 import './Dashboard.css';
-import { fmt } from '../utils/calc';
+import {performanceTotals} from '../utils/performance';
+import { fmt,fmtPlain,today as easternDay } from '../utils/calc';
 import PokerCard from '../components/EntryCard';
 
 ChartJS.register(
@@ -23,24 +25,27 @@ ChartJS.register(
   Filler
 );
 
-export default function Dashboard({ data }) {
+export default function Dashboard({ data,user }) {
   const [timeRange, setTimeRange] = useState('ALL');
 
-  const poker = useMemo(() => data.poker || [], [data.poker]);
+  const cutoff = easternDay();
+  const history = useMemo(() => (data.poker || []).filter(p => p.date && p.date <= cutoff), [data.poker, cutoff]);
+  const currentMonth = cutoff.slice(0, 7);
+  const poker = useMemo(() => {
+    if (timeRange === 'ALL') return history;
+    const end = new Date(cutoff + 'T00:00:00Z');
+    const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - parseInt(timeRange, 10), 1));
+    const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+    start.setUTCDate(Math.min(end.getUTCDate(), last));
+    const since = start.toISOString().slice(0, 10);
+    return history.filter(row => row.date >= since);
+  }, [history, timeRange, cutoff]);
 
-  const now = new Date();
-  const currentMonth = now.toISOString().slice(0, 7);
+  const { total: totalPnl, hours: totalHours, winRate, hourly: hourlyRate } = performanceTotals(poker);
+  const missingHours = poker.filter(row => !(Number(row.hours) > 0)).length;
+  const period = timeRange === 'ALL' ? 'All time' : timeRange === '1M' ? 'Past month' : 'Past ' + parseInt(timeRange, 10) + ' months';
 
-  // -----------------------
-  // BASIC STATS
-  // -----------------------
-
-  const totalPnl = poker.reduce(
-    (sum, p) => sum + Number(p.pnl || 0),
-    0
-  );
-
-  const monthPnl = poker
+  const monthPnl = history
     .filter((p) => p.date?.startsWith(currentMonth))
     .reduce((sum, p) => sum + Number(p.pnl || 0), 0);
 
@@ -49,26 +54,9 @@ export default function Dashboard({ data }) {
     0
   );
 
-  const totalHours = poker.reduce(
-    (sum, p) => sum + Number(p.hours || 0),
-    0
-  );
-
-  const winningSessions = poker.filter(
-    (p) => Number(p.pnl || 0) > 0
-  ).length;
-
-  const winRate = poker.length
-    ? Math.round((winningSessions / poker.length) * 100)
-    : 0;
-
   const roi = totalBuyins
     ? ((totalPnl / totalBuyins) * 100).toFixed(1)
     : '0.0';
-
-  const hourlyRate = totalHours
-    ? totalPnl / totalHours
-    : 0;
 
   const avgSession = poker.length
     ? totalPnl / poker.length
@@ -103,35 +91,9 @@ export default function Dashboard({ data }) {
         new Date(a.date) - new Date(b.date)
     );
 
-    const today = new Date();
-
-    let startDate = null;
-
-    if (timeRange === '1M') {
-      startDate = new Date(today);
-      startDate.setMonth(startDate.getMonth() - 1);
-    }
-
-    if (timeRange === '3M') {
-      startDate = new Date(today);
-      startDate.setMonth(startDate.getMonth() - 3);
-    }
-
-    if (timeRange === '6M') {
-      startDate = new Date(today);
-      startDate.setMonth(startDate.getMonth() - 6);
-    }
-
-    const filtered = startDate
-      ? sorted.filter(
-          (session) =>
-            new Date(session.date) >= startDate
-        )
-      : sorted;
-
     let runningTotal = 0;
 
-    const points = filtered.map((session) => {
+    const points = sorted.map((session) => {
       runningTotal += Number(session.pnl || 0);
 
       return {
@@ -141,7 +103,7 @@ export default function Dashboard({ data }) {
     });
 
     return points;
-  }, [poker, timeRange]);
+  }, [poker]);
 
   const chartLabels = [
     'Start',
@@ -162,18 +124,15 @@ export default function Dashboard({ data }) {
     ...progressData.map((point) => point.value),
   ];
 
-  const endingValue =
-    chartValues[chartValues.length - 1] || 0;
-
-  const lineColor =
-    endingValue >= 0
-      ? 'rgb(68, 131, 239)'
-      : 'rgb(68, 131, 239)';
-
-  const fillColor =
-    endingValue >= 0
-      ? 'rgb(68, 131, 239, 0.15 )'
-      : 'rgba(68, 131, 239, 0.15';
+  const lineColor = '#00f59b';
+  const fillColor = ({ chart }) => {
+    if (!chart.chartArea) return 'transparent';
+    const { top, bottom } = chart.chartArea;
+    const gradient = chart.ctx.createLinearGradient(0, top, 0, bottom);
+    gradient.addColorStop(0, 'rgba(0,245,155,.21)');
+    gradient.addColorStop(1, 'rgba(0,245,155,.015)');
+    return gradient;
+  };
 
   const chartData = {
     labels: chartLabels,
@@ -184,10 +143,11 @@ export default function Dashboard({ data }) {
         backgroundColor: fillColor,
         fill: true,
 
-        borderWidth: 3,
-        tension: 0.3,
+        borderWidth: 2.25,
+        cubicInterpolationMode: 'monotone',
 
-        pointRadius: 3,
+        pointRadius: ctx => ctx.dataIndex === chartValues.length - 1 ? 3.5 : 0,
+        pointHitRadius: 12,
         pointHoverRadius: 6,
 
         pointBackgroundColor: lineColor,
@@ -197,6 +157,7 @@ export default function Dashboard({ data }) {
   };
 
   const chartOptions = {
+    animation:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?false:{duration:280},
     responsive: true,
     maintainAspectRatio: false,
 
@@ -257,19 +218,20 @@ export default function Dashboard({ data }) {
         },
 
         ticks: {
-          color: '#64748b',
+          color: '#9296a8',
           font: {
             size: 10,
           },
 
-          maxTicksLimit: 6,
+          maxTicksLimit: 4,
           maxRotation: 0,
         },
       },
 
       y: {
+        beginAtZero:true,
         grid: {
-          color: 'rgba(148, 163, 184, 0.08)',
+          color: context=>context.tick.value===0?'rgba(255,255,255,.45)':'rgba(148, 163, 184, 0.08)',
         },
 
         border: {
@@ -277,8 +239,8 @@ export default function Dashboard({ data }) {
         },
 
         ticks: {
-          color: '#64748b',
-
+          color: '#9296a8',
+          maxTicksLimit: 5,
           font: {
             size: 10,
           },
@@ -307,26 +269,38 @@ export default function Dashboard({ data }) {
 
   return (
     <div className="dashboard">
-      <div className="dash-hero">
-        <div className="dash-main">
-          <span className="dash-label">Poker Performance</span>
-
-          <p className={`dash-total ${totalPnl >= 0 ? 'pos' : 'neg'}`}>
-            {fmt(totalPnl)}
-          </p>
-
-          <p className="dash-subtext">
-            {poker.length} sessions · {totalHours.toFixed(1)} hours tracked
-          </p>
+      <section className="performance-panel" aria-label="Poker performance">
+        <div className="performance-heading">
+          <div aria-live="polite">
+            <h1>Net profit · {period}</h1>
+            <strong className={totalPnl < 0 ? 'neg' : totalPnl > 0 ? 'pos' : ''}>
+              {poker.length ? fmt(totalPnl) : '—'}
+            </strong>
+          </div>
+          <div className="month-result">
+            <span>This month</span>
+            <b className={monthPnl < 0 ? 'neg' : monthPnl > 0 ? 'pos' : ''}>{fmt(monthPnl)}</b>
+          </div>
         </div>
-
-        <div className={`month-chip ${monthPnl >= 0 ? 'good' : 'bad'}`}>
-          <span>This Month</span>
-          <strong>{fmt(monthPnl)}</strong>
+        <p>{poker.length} {poker.length === 1 ? 'session' : 'sessions'} · {totalHours.toFixed(1)} hours tracked</p>
+        <div className="performance-plot">
+          {poker.length ? (
+            <Line data={chartData} options={chartOptions} role="img"
+              aria-label={'Cumulative profit, ' + period + ', ending at ' + fmt(totalPnl)}/>
+          ) : <div className="chart-empty">{history.length ? 'No sessions in this period. Try a longer range.' : 'Log your first session to see your progress.'}</div>}
         </div>
-      </div>
+        <div className="performance-periods" role="group" aria-label="Performance period">
+          {['1M','3M','6M','ALL'].map(range => (
+            <button key={range} aria-pressed={timeRange === range} onClick={() => setTimeRange(range)}>
+              {range === 'ALL' ? 'All' : range}
+            </button>
+          ))}
+        </div>
+      </section>
 
+      <section aria-label="Performance statistics">
       <div className="stat-grid">
+
         <StatCard
           label="Sessions"
           value={poker.length}
@@ -334,81 +308,37 @@ export default function Dashboard({ data }) {
 
         <StatCard
           label="Win Rate"
-          value={`${winRate}%`}
+          value={winRate==null?'—':winRate.toFixed(1)+'%'}
         />
 
         <StatCard
           label="Hourly"
-          value={fmt(hourlyRate)}
-          positive={hourlyRate >= 0}
+          value={hourlyRate==null?'—':fmt(hourlyRate)}
+          positive={hourlyRate == null ? undefined : hourlyRate >= 0}
         />
 
         <StatCard
           label="Avg Session"
-          value={fmt(avgSession)}
-          positive={avgSession >= 0}
+          value={poker.length ? fmt(avgSession) : '—'}
+          positive={poker.length ? avgSession >= 0 : undefined}
         />
 
         <StatCard
           label="Total Buy-ins"
-          value={fmt(totalBuyins)}
+          value={fmtPlain(totalBuyins)}
         />
 
         <StatCard
           label="ROI"
-          value={`${roi}%`}
-          positive={Number(roi) >= 0}
+          value={totalBuyins ? roi + '%' : '—'}
+          positive={totalBuyins ? Number(roi) >= 0 : undefined}
         />
       </div>
 
-      {/* PROFIT GRAPH */}
-
-      <div className="chart-section-header">
-        <div>
-          <span className="section-label">
-            Profit Over Time
-          </span>
-
-          <p className="chart-description">
-            Your cumulative poker P&amp;L
-          </p>
-        </div>
-
-        <div className="range-selector">
-          {['1M', '3M', '6M', 'ALL'].map(
-            (range) => (
-              <button
-                key={range}
-                type="button"
-                className={`range-button ${
-                  timeRange === range
-                    ? 'active'
-                    : ''
-                }`}
-                onClick={() =>
-                  setTimeRange(range)
-                }
-              >
-                {range}
-              </button>
-            )
-          )}
-        </div>
-      </div>
-
-      <div className="chart-card progress-chart-card">
-        {poker.length === 0 ? (
-          <div className="chart-empty">
-            Add your first session to start
-            tracking your progress.
-          </div>
-        ) : (
-          <Line
-            data={chartData}
-            options={chartOptions}
-          />
-        )}
-      </div>
+      {missingHours > 0 && <p className="hours-note">
+        Hourly rate unavailable · {missingHours} {missingHours === 1 ? 'session needs' : 'sessions need'} a duration.
+      </p>}
+      </section>
 
       <div className="insight-grid">
         <InsightCard
@@ -416,7 +346,7 @@ export default function Dashboard({ data }) {
           value={
             biggestWin
               ? fmt(biggestWin.pnl)
-              : '$0.00'
+              : '—'
           }
           subtitle={
             biggestWin
@@ -431,7 +361,7 @@ export default function Dashboard({ data }) {
           value={
             biggestLoss
               ? fmt(biggestLoss.pnl)
-              : '$0.00'
+              : '—'
           }
           subtitle={
             biggestLoss
@@ -442,16 +372,11 @@ export default function Dashboard({ data }) {
         />
       </div>
 
-      <div className="section-hdr">
-        <span className="section-label">
-          Recent Sessions
-        </span>
-      </div>
-
+      <details open><summary>Recent sessions</summary>
       {recent.length === 0 ? (
         <EmptyState
           icon="ti-cards"
-          text="No sessions yet — tap + to add one"
+          text={history.length ? 'No sessions in this period' : 'No sessions yet — tap + to add one'}
         />
       ) : (
         recent.map((session) => (
@@ -462,6 +387,8 @@ export default function Dashboard({ data }) {
           />
         ))
       )}
+      </details>
+      {user&&<HomeSocial user={user}/>}
     </div>
   );
 }

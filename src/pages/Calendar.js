@@ -1,3 +1,6 @@
+import {club,reportMonth} from '../services/social';
+import {supabase} from '../supabaseClient';
+import {EventCard} from './Club';
 import React, { useState, useMemo } from 'react';
 import './Calendar.css';
 
@@ -74,7 +77,7 @@ function getEasternDateParts() {
 }
 
 export default function Calendar({
-  poker = [],
+  poker = [], user,
 }) {
   const easternToday =
     getEasternDateParts();
@@ -143,6 +146,20 @@ export default function Calendar({
       month + 1
     ).padStart(2, '0')}`;
 
+  const [report,review]=useState(null);
+  const monthRows=poker.filter(r=>r.date.startsWith(monthStr));
+  const [events,setEvents]=useState([]),[error,fail]=useState('');
+  React.useEffect(()=>{
+    let active=true;
+    async function load(){
+      const {data,error}=await supabase.from('group_members').select('group_id').eq('user_id',user.id);
+      if(error)throw error;
+      const nights=await Promise.all(data.map(m=>club('events',{group:m.group_id})));
+      if(active)setEvents(nights.flat().sort((a,b)=>a.starts.localeCompare(b.starts)));
+    }
+    load().catch(e=>{if(active)fail(e.message)});
+    return()=>{active=false}
+  },[user.id]);
   const monthPnl =
     Object.entries(dailyMap)
       .filter(([date]) =>
@@ -192,6 +209,14 @@ export default function Calendar({
         </span>
       </div>
 
+      <p className="social-muted">{monthRows.length} sessions · {monthRows.filter(r=>r.pnl>0).length} wins · {monthRows.filter(r=>r.pnl<0).length} losses</p>
+      {error&&<p role="alert">{error}</p>}
+      {events.filter(e=>new Date(e.starts).toLocaleDateString('sv-SE',{timeZone:'America/New_York'}).startsWith(monthStr)).map(e=><EventCard key={e.id} event={e}/>)}
+      <section className="month-report" aria-label="Monthly performance report">
+       <div className="month-report-copy"><span className="month-report-icon"><i className="ti ti-chart-bar" aria-hidden="true" /></span><div><strong>Monthly report</strong><small>Review your performance for {MONTH_NAMES[month]}</small></div></div>
+       <button className="month-report-button" onClick={async()=>{try{review({month:monthStr,...await reportMonth(monthStr+'-01')})}catch(e){fail(e.message)}}}>Review report<i className="ti ti-chevron-right" aria-hidden="true" /></button>
+       {report?.month===monthStr&&<div className="month-report-result">{report.sessions?<><span><strong>{report.sessions}</strong><small>Sessions</small></span><span><strong>{fmt(report.profit)}</strong><small>Net result</small></span><span><strong>{Math.round(100*report.wins/report.sessions)}%</strong><small>Win rate</small></span></>:'No completed sessions this month.'}</div>}
+      </section>
       {/* MONTH NAVIGATION */}
 
       <div className="month-nav">
@@ -335,13 +360,7 @@ export default function Calendar({
                       : 'neg'
                   }`}
                 >
-                  {pnl >= 0
-                    ? '+'
-                    : ''}
-                  $
-                  {Math.abs(
-                    pnl
-                  ).toFixed(2)}
+                  {fmt(pnl)}
                 </span>
               )}
             </button>

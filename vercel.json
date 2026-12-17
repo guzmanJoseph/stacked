@@ -1,0 +1,4 @@
+{
+ "headers":[{"source":"/.well-known/apple-app-site-association","headers":[{"key":"Content-Type","value":"application/json"}]}],
+ "rewrites":[{"source":"/(invite|join|player|social|game)/(.*)","destination":"/index.html"},{"source":"/(privacy|support)","destination":"/index.html"}]
+}

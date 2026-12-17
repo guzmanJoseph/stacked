@@ -1,3 +1,5 @@
+import {route,native,ios,origin} from './services/links';
+import {Invitation} from './pages/Club';
 import React, { useEffect, useState } from 'react';
 import './App.css';
 import ResetPassword from './pages/ResetPassword';
@@ -22,7 +24,7 @@ import SharedGame from './pages/SharedGame';
 import Settings from './pages/Settings';
 
 import AddModal from './components/AddModal';
-import { socialWrite } from './services/social';
+import { socialWrite,socialRead,device } from './services/social';
 
 
 /* =========================================
@@ -46,24 +48,11 @@ const NAV = [
     label: 'Payouts',
   },
   {
-    id: 'friends',
-    icon: 'ti-users',
-    label: 'Friends',
-  },
-  {
-    id: 'leaderboard',
-    icon: 'ti-trophy',
-    label: 'Ranks',
-  },
-  {
+    id:'social',label:'Social',icon:'ti-users'
+  },{
     id: 'calendar',
     icon: 'ti-calendar',
     label: 'Calendar',
-  },
-  {
-    id: 'groups',
-    icon: 'ti-circles',
-    label: 'Groups',
   },
 ];
 
@@ -115,15 +104,9 @@ const isSupportPage =
    /join/GROUP_ID
 ----------------------------------------- */
 
-const isGroupInvite =
-  pathParts[0] === 'join' &&
-  Boolean(pathParts[1]);
-
-const invitedGroupId =
-  isGroupInvite
-    ? pathParts[1]
-    : null;
-
+const sections={feed:'Feed',friends:'Friends',leaderboard:'Rankings',groups:'Groups'};
+const firstLink=route(origin+window.location.pathname);
+if(firstLink)localStorage.setItem('stacked.pending',JSON.stringify(firstLink));
 
 /* =========================================
    APP
@@ -139,6 +122,18 @@ export default function App() {
   const [tab, setTab] =
     useState('dashboard');
 
+  const [sectionVisit,visit]=useState(0);
+  const [inbox,showInbox]=useState(false);
+  const [unread,badge]=useState(0);
+  const account=session?.user.id;
+  useEffect(()=>{
+    let active=true;
+    if(!account)return;
+    const check=()=>socialRead('me').then(d=>{if(active)badge(d.unread)}).catch(()=>{if(active)badge(0)});
+    check();
+    const timer=setInterval(check,60000);
+    return()=>{active=false;clearInterval(timer)}
+  },[account,tab,inbox]);
   const [socialProfileId, setSocialProfileId] = useState(null);
 
   const [previousTab, setPreviousTab] =
@@ -150,13 +145,27 @@ export default function App() {
   const [editingEntry, setEditingEntry] =
     useState(null);
 
-  const [joiningGroup, setJoiningGroup] =
-    useState(false);
-
-  const [joinError, setJoinError] =
-    useState('');
-
-
+  const [link,setLink]=useState(()=>JSON.parse(localStorage.getItem('stacked.pending')||'null'));
+  const [opened,setOpened]=useState(null);
+  const [landing,showLanding]=useState(!ios&&!!firstLink);
+  const social=Object.prototype.hasOwnProperty.call(sections,tab);
+  const preference='stacked.section.'+session?.user.id;
+  useEffect(()=>{if(social&&session)localStorage.setItem(preference,tab)},[social,session,preference,tab]);
+  function clearLink(){
+    localStorage.removeItem('stacked.pending');
+    window.history.replaceState({},'','/');
+    setLink(null);
+  }
+  useEffect(()=>{
+    if(!ios)return;
+    async function receive(){
+      const incoming=route((await native.pending()).url);
+      if(incoming){localStorage.setItem('stacked.pending',JSON.stringify(incoming));setLink(incoming)}
+    }
+    const handle=native.addListener('incoming',receive);
+    receive();
+    return()=>{handle.then(h=>h.remove())}
+  },[]);
   /* =========================================
      DATA
   ========================================= */
@@ -199,103 +208,13 @@ export default function App() {
      GROUP INVITE
   ========================================= */
 
-  useEffect(() => {
-    if (!session?.user) return;
-    if (!invitedGroupId) return;
-
-    let cancelled = false;
-
-    async function joinInvitedGroup() {
-      setJoiningGroup(true);
-      setJoinError('');
-
-
-      /* -------------------------------------
-         CHECK EXISTING MEMBERSHIP
-      ------------------------------------- */
-
-      const {
-        data: existingMembership,
-        error: membershipError,
-      } = await supabase
-        .from('group_members')
-        .select('group_id')
-        .eq(
-          'group_id',
-          invitedGroupId
-        )
-        .eq(
-          'user_id',
-          session.user.id
-        )
-        .maybeSingle();
-
-      if (cancelled) return;
-
-      if (membershipError) {
-        console.error(
-          'Membership check error:',
-          membershipError
-        );
-      }
-
-
-      /* -------------------------------------
-         JOIN GROUP IF NEEDED
-      ------------------------------------- */
-
-      if (!existingMembership) {
-        const { error } = await supabase
-          .from('group_members')
-          .insert({
-            group_id: invitedGroupId,
-            user_id: session.user.id,
-            role: 'member',
-          });
-
-        if (cancelled) return;
-
-        if (error) {
-          console.error(
-            'Invite join error:',
-            error
-          );
-
-          setJoinError(
-            'Could not join this group. The invite may be invalid or expired.'
-          );
-
-          setJoiningGroup(false);
-
-          return;
-        }
-      }
-
-
-      /* -------------------------------------
-         SUCCESS
-      ------------------------------------- */
-
-      setTab('groups');
-
-      window.history.replaceState(
-        {},
-        '',
-        '/'
-      );
-
-      setJoiningGroup(false);
-    }
-
-    joinInvitedGroup();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    session?.user,
-  ]);
-
+  useEffect(()=>{
+    if(!session||!link)return;
+    if(link.kind==='player')openSocialProfile(link.value);
+    else if(link.kind==='social'){showInbox(false);setSocialProfileId(null);setTab(link.value==='rankings'?'leaderboard':link.value)}
+    else return;
+    clearLink()
+  },[session,link]);
 
   /* =========================================
      MODAL HELPERS
@@ -331,6 +250,7 @@ export default function App() {
   }
 
   function openSocialProfile(id) {
+    showInbox(false);
     setSocialProfileId(id);
     setTab('friends');
   }
@@ -340,6 +260,8 @@ export default function App() {
   ========================================= */
 
   async function handleLogout() {
+    const token=localStorage.getItem('stacked.device');
+    if(token)try{await device(token,false);localStorage.removeItem('stacked.device')}catch{window.alert('Could not unregister push. Disable notifications in iOS Settings on shared devices.')}
     await supabase.auth.signOut();
 
     resetModal();
@@ -458,91 +380,16 @@ if (isResetPasswordPage) {
      NOT LOGGED IN
   ========================================= */
 
-  /*
-    /join/... intentionally stays in the URL
-    while the user signs in or creates an
-    account.
-
-    After authentication, the invite effect
-    above handles joining the group.
-  */
-
-  if (!session) {
-    return <Auth />;
+  if(link&&['invite','join'].includes(link.kind)){
+    if(landing&&!session)return <div className="page club social-card"><h1>Join a group on Stacked</h1>
+      <p>Track poker nights and compare results with your group.</p>
+      {process.env.REACT_APP_STORE_URL&&<a href={process.env.REACT_APP_STORE_URL}>Download on the App Store</a>}
+      <p>After installation, reopen the original message and tap the link again. Or ask the owner for a code and use Social → Groups → Join Group.</p>
+      <button className="submit-btn" onClick={()=>showLanding(false)}>Continue on web</button>
+      <button onClick={clearLink}>Decline</button></div>;
+    if(session)return <Invitation key={link.value+session.user.id} link={link} done={id=>{clearLink();setOpened(id);setTab('groups')}}/>;
   }
-
-
-  /* =========================================
-     JOINING FROM INVITE
-  ========================================= */
-
-  if (joiningGroup) {
-    return (
-      <div className="invite-loading">
-        <img
-          src="/stacked.png"
-          alt="Stacked"
-          className="invite-loading-logo"
-        />
-
-        <span className="invite-loading-label">
-          Stacked
-        </span>
-
-        <h2>
-          Joining group...
-        </h2>
-
-        <p>
-          Setting up your invitation.
-        </p>
-      </div>
-    );
-  }
-
-
-  /* =========================================
-     INVITE ERROR
-  ========================================= */
-
-  if (joinError) {
-    return (
-      <div className="invite-error-page">
-        <img
-          src="/stacked.png"
-          alt="Stacked"
-          className="invite-loading-logo"
-        />
-
-        <h2>
-          Couldn't Join Group
-        </h2>
-
-        <p>
-          {joinError}
-        </p>
-
-        <button
-          type="button"
-          className="invite-error-btn"
-          onClick={() => {
-            window.history.replaceState(
-              {},
-              '',
-              '/'
-            );
-
-            setJoinError('');
-
-            setTab('groups');
-          }}
-        >
-          Go to Groups
-        </button>
-      </div>
-    );
-  }
-
+  if(!session)return <Auth/>;
 
   /* =========================================
      MAIN APP
@@ -570,6 +417,15 @@ if (isResetPasswordPage) {
             </span>
           </div>
 
+          {tab==='dashboard' && !modalOpen && (
+            <button className="fab home-add" aria-label="Add poker session" onClick={() => {
+              setEditingEntry(null);
+              setModalOpen(true);
+            }}><i className="ti ti-plus" aria-hidden="true"/></button>
+          )}
+          <button style={{marginLeft:tab==='dashboard'?'0':'auto'}} className="social-icon" aria-label={'Inbox, '+unread+' unread'} onClick={()=>{visit(n=>n+1);showInbox(true);setSocialProfileId(null);setTab('friends')}}>
+            <i className="ti ti-bell"/>{unread>0&&<span className="social-dot"/>}
+          </button>
           <button
             className="settings-btn"
             type="button"
@@ -589,13 +445,15 @@ if (isResetPasswordPage) {
           PAGE CONTENT
       ===================================== */}
 
-      <main className="main">
+      <main className="main" key={session.user.id}>
+        {social&&<nav className="segments" aria-label="Social">{Object.entries(sections).map(([id,label])=>
+          <button key={id} aria-pressed={tab===id} onClick={()=>{visit(n=>n+1);showInbox(false);setSocialProfileId(null);setOpened(null);setTab(id)}}>{label}</button>)}</nav>}
 
 
         {/* DASHBOARD */}
 
         {tab === 'dashboard' && (
-          <Dashboard
+          <Dashboard user={session.user}
             data={data}
           />
         )}
@@ -640,12 +498,13 @@ if (isResetPasswordPage) {
 
         {/* FRIENDS */}
 
-        {tab === 'friends' && (
+        {(tab === 'friends'||tab==='feed') && (
           <Friends
-            key={session.user.id + ':' + (socialProfileId || 'feed')}
+            key={sectionVisit+':'+tab+':'+inbox+':'+(socialProfileId||'')} initialView={inbox?'notifications':tab==='friends'?'search':'feed'}
             user={session.user}
             sessions={data.poker}
             initialProfile={socialProfileId}
+            goGroup={id=>{setOpened(id);showInbox(false);setTab('groups')}}
           />
         )}
 
@@ -653,7 +512,7 @@ if (isResetPasswordPage) {
         {/* GROUPS */}
 
         {tab === 'groups' && (
-          <Groups
+          <Groups sessions={data.poker} key={sectionVisit} initialGroup={opened} open={openSocialProfile}
             user={session.user}
           />
         )}
@@ -662,7 +521,7 @@ if (isResetPasswordPage) {
         {/* CALENDAR */}
 
         {tab === 'calendar' && (
-          <Calendar
+          <Calendar user={session.user}
             poker={data.poker}
           />
         )}
@@ -715,7 +574,7 @@ if (isResetPasswordPage) {
           FLOATING ADD BUTTON
       ===================================== */}
 
-      {!modalOpen &&
+      {!modalOpen && !social && tab!=='dashboard' && tab!=='payouts' &&
         !isUtilityPage && (
           <div className="fab-stack">
             <button
@@ -750,17 +609,21 @@ if (isResetPasswordPage) {
             <button
               key={n.id}
               className={`nav-btn${
-                tab === n.id
+                (tab===n.id||(social&&n.id==='social'))
                   ? ' active'
                   : ''
               }`}
               type="button"
               onClick={() => {
-                if (n.id === 'friends') setSocialProfileId(null);
+                if(n.id==='social'){
+                  visit(n=>n+1);showInbox(false);setSocialProfileId(null);setOpened(null);
+                  const last=localStorage.getItem(preference);
+                  setTab(Object.prototype.hasOwnProperty.call(sections,last)?last:'feed');return;
+                }
                 setTab(n.id);
               }}
               aria-current={
-                tab === n.id
+                (tab===n.id||(social&&n.id==='social'))
                   ? 'page'
                   : undefined
               }

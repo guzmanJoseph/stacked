@@ -639,3 +639,42 @@
   opacity: 0.5;
   cursor: default;
 }
+.settings-page .settings-privacy {
+  display:grid;
+  gap:14px;
+  padding:17px;
+  border-color:color-mix(in srgb,var(--green) 20%,var(--border));
+  border-radius:19px;
+  background:radial-gradient(ellipse at 0 0,color-mix(in srgb,var(--green) 9%,transparent),transparent 70%),var(--card);
+}
+.settings-page .settings-privacy-heading { display:flex; align-items:center; gap:11px; }
+.settings-page .settings-privacy-icon {
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  flex:0 0 40px;
+  border-radius:13px;
+  color:var(--green);
+  background:color-mix(in srgb,var(--green) 13%,transparent);
+  font-size:1.12rem;
+}
+.settings-page .settings-privacy-heading h2 { margin:0; font-size:1.05rem; }
+.settings-page .settings-privacy-heading p,.settings-page .settings-privacy-disclosure {
+  margin:4px 0 0;
+  color:var(--muted);
+  font-size:.82rem;
+  line-height:1.5;
+}
+.settings-page .settings-privacy .social-check {
+  min-height:52px;
+  margin:0;
+  padding:10px 0;
+  align-items:center;
+  border-top:1px solid var(--border);
+  line-height:1.4;
+}
+.settings-page .settings-privacy .social-check input { margin:0 2px 0 0; }
+.settings-page .settings-privacy details { padding-top:4px; border-top:1px solid var(--border); }
+.settings-page .settings-privacy details>summary { min-height:44px; display:flex; align-items:center; font-weight:650; cursor:pointer; }
+.settings-page .settings-privacy-note { margin:0; padding:10px 12px; border-radius:11px; color:var(--muted); background:color-mix(in srgb,var(--green) 8%,var(--card)); font-size:.8rem; line-height:1.45; }

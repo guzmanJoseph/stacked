@@ -46,7 +46,7 @@ export function PostGallery({paths}) {
 function LocalPhoto({file}) {
  const [url,setUrl]=useState('');
  useEffect(()=>{const next=URL.createObjectURL(file);setUrl(next);return()=>URL.revokeObjectURL(next);},[file]);
- return url?<img src={url} alt="Selected photo"/>:null;
+ return url?<img src={url} alt="Selected attachment"/>:null;
 }
 
 export default function PostComposer({post,user,sessions,done,cancel}) {
@@ -101,7 +101,7 @@ export default function PostComposer({post,user,sessions,done,cancel}) {
    <div className="social-row"><h2 className="social-grow">Photos</h2><small>{photos.length}/5</small></div>
    <input type="file" multiple hidden ref={picker} accept="image/jpeg,image/png,image/webp" onChange={choose}/>
    <div className="rich-photo-grid">
-    {photos.map((photo,i)=><div className="rich-photo-tile" key={photo.path||i}>{photo.file?<LocalPhoto file={photo.file}/>:<img src={signed.find(p=>p.path===photo.path)?.url||undefined} alt="Existing photo"/>}<button type="button" disabled={busy} aria-label={'Remove photo '+(i+1)} onClick={()=>setPhotos(v=>v.filter((_,j)=>j!==i))}>×</button></div>)}
+    {photos.map((photo,i)=><div className="rich-photo-tile" key={photo.path||i}>{photo.file?<LocalPhoto file={photo.file}/>:<img src={signed.find(p=>p.path===photo.path)?.url||undefined} alt="Current attachment"/>}<button type="button" disabled={busy} aria-label={'Remove photo '+(i+1)} onClick={()=>setPhotos(v=>v.filter((_,j)=>j!==i))}>×</button></div>)}
     {photos.length<MAX_POST_PHOTOS&&<button className="rich-add-photo" type="button" disabled={busy} onClick={()=>picker.current?.click()}><i className="ti ti-photo-plus" aria-hidden="true"/><span>Add photos</span></button>}
    </div>
    <small>Optional · JPG, PNG, WebP · 10 MB each</small>

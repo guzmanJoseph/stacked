@@ -1,3 +1,4 @@
+import {today} from '../utils/calc';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 
@@ -18,14 +19,14 @@ export function useData(user) {
     async function loadUserData() {
       if (!userId) return;
 
-      const { data: poker, error } = await supabase
-        .from('poker_sessions')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('Poker load error:', error);
+      const poker=[];
+      for(let offset=0;active;offset+=500){
+        const {data:rows,error}=await supabase.from('poker_sessions')
+          .select('*').eq('user_id',userId)
+          .order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+        if(error){console.error('Poker load error:',error);return}
+        poker.push(...rows);
+        if(rows.length<500)break;
       }
 
       if (active) {
@@ -39,14 +40,15 @@ export function useData(user) {
   }, [userId]);
 
   const addPoker = useCallback(
-    async ({ opp, buyin, cashout, hours, date, group_id }) => {
+    async ({ opp, buyin, cashout, hours, date, group_id, location, play_mode }) => {
       if (!user) return;
 
       const pnl = Number(cashout) - Number(buyin);
 
       const newSession = {
         user_id: user.id,
-        opp,
+        opp, location,
+        ...(play_mode ? { play_mode } : {}),
         buyin: Number(buyin),
         cashout: Number(cashout),
         hours: hours ? Number(hours) : 0,
@@ -124,7 +126,7 @@ export function useData(user) {
   const stats = useCallback(() => {
     const total = data.poker.reduce((a, p) => a + Number(p.pnl || 0), 0);
 
-    const monthStr = new Date().toISOString().slice(0, 7);
+    const monthStr = today().slice(0, 7);
 
     const monthTotal = data.poker
       .filter((p) => p.date?.startsWith(monthStr))

@@ -1,3 +1,4 @@
+import {disclosure} from './PrivacyControls';
 import React from 'react';
 import './PrivacyPolicy.css';
 
@@ -25,11 +26,11 @@ export default function PrivacyPolicy({ onBack }) {
 
       <div className="legal-card">
         <p className="legal-updated">
-          Last updated: August 9, 2026
+          Last updated: December 17, 2026
         </p>
 
         <section>
-          <h2>Overview</h2>
+          <h2>Social privacy</h2><p>New accounts appear by default. {disclosure} Older accounts retain prior ranking choices. Contact matching sends a selected email for verified account lookup. Sharing full statistics with friends is optional. Your approved friends can see mutual connection counts. Group pictures are public. Members can see messages, events and attendance. Invitation previews show the group description and host. Keep addresses in private event details. When enabled, push notifications use a device token. Stacked stores in-app activity, reports, achievements and recent ranking positions.</p><h2>Overview</h2>
 
           <p>
             Stacked is a poker tracking and

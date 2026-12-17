@@ -1,3 +1,5 @@
+> Historical 20261215 handoff. For the current client, follow [Community staging and rollback](community.md). The enrollment, membership and ranking rules below describe the prior release.
+
 # Stacked social feature — staging handoff
 
 This branch implements opt-in social posts using the existing React (JavaScript), Supabase and Capacitor app. No production migration or deployment has been performed.

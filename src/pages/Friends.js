@@ -1,3 +1,6 @@
+import {Discover,Friendship,Compare,InviteFriend} from './Connections';
+import {ios,native} from '../services/links';
+import {community,inbox} from '../services/social';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { uploadAvatar, removeAvatar, validateAvatar } from '../services/avatar';
 import { socialRead, socialWrite } from '../services/social';
@@ -9,8 +12,15 @@ import './Friends.css';
 
 const nameOf = p => p?.username || p?.display_name || 'Player';
 const icon = (name) => <i className={'ti ti-' + name} aria-hidden="true" />;
-const dateText = value => value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-const events = { follow: 'followed you', request: 'requested to follow you', accepted: 'accepted your follow request', like: 'liked your session', comment: 'commented on your session' };
+function dateText(value){
+ if(!value)return '';
+ const seconds=Math.max(0,(Date.now()-Date.parse(value))/1000);
+ if(seconds<60)return 'Now';
+ for(const [unit,size] of [['day',86400],['hour',3600],['minute',60]]){
+  if(seconds>=size)return new Intl.RelativeTimeFormat(undefined,{style:'short'}).format(-Math.floor(seconds/size),unit)
+ }
+}
+const events = {achievement:'earned an achievement',champion:'won the monthly group crown',reminder:'have a poker night coming up',invite:'invited you to a group',friend:'sent a friend request',connected:'accepted your friend request',chat:'posted a group message',event:'updated a poker night',cancel:'cancelled a poker night',member:'joined your group',rsvp:'updated attendance', follow: 'followed you', request: 'requested to follow you', accepted: 'accepted your follow request', like: 'liked your session', comment: 'commented on your session' };
 
 function Avatar({ person, large = false }) {
   const [failed, setFailed] = useState(false);
@@ -59,6 +69,7 @@ function Post({ post, me, open, mutate, busy, onEdit }) {
       <small className="social-muted">{dateText(post.created_at)}{post.updated_at && <span className="social-block">Edited</span>}</small>
       <details className="social-menu"><summary aria-label="Post options">•••</summary><div>
         {mine ? <><button type="button" disabled={busy} onClick={()=>onEdit(post)}>Edit post</button><button type="button" disabled={busy} onClick={async () => { if (window.confirm('Delete this post? Any linked session stays in your tracker.') && await mutate('delete', { post_id: post.id })) { try { await deletePostPhotos(me,post.media_paths||[]); } catch(e) { console.warn('Post photo cleanup failed',e); } } }}>Delete post</button></> : <>
+          <button type="button" disabled={busy} onClick={()=>window.confirm('Block this player?')&&mutate('block',{user_id:post.author.id})}>Block player</button>
           <button type="button" disabled={busy} onClick={() => mutate('hide', { post_id: post.id })}>Hide post</button>
           <button type="button" disabled={busy} onClick={() => { const reason = window.prompt('Why are you reporting this post?'); if (reason?.trim()) mutate('report', { post_id: post.id, reason: reason.trim() }, 'Report submitted.'); }}>Report post</button>
         </>}
@@ -163,7 +174,7 @@ function ProfileEditor({ me, user, mutate, busy, cancel }) {
   </form>;
 }
 function Performance({ stats }) {
-  if (!stats) return <p className="social-private-note">{icon('lock')} Performance stats are private</p>;
+  if (!stats) return <p className="social-private-note">{icon('lock')} Shared post statistics are private</p>;
   let total = 0;
   const values = [0, ...(stats.history || []).map(s => { total += Number(s.pnl || 0); return total; })];
   const min = values.reduce((a,b) => Math.min(a,b),0), max = values.reduce((a,b) => Math.max(a,b),0);
@@ -184,8 +195,11 @@ function Performance({ stats }) {
   </section>;
 }
 
-export default function Friends({ user, sessions = [], initialProfile }) {
-  const [view, setView] = useState(initialProfile ? 'profile' : 'feed');
+export default function Friends({ user, sessions = [], initialProfile, initialView, goGroup }) {
+  const [view, setView] = useState(initialProfile ? 'profile' : initialView||'feed');
+  const [pairs,setPairs]=useState([]);
+  const [badges,setBadges]=useState([]);
+  const refresh=useCallback(async()=>setPairs(await community('list')),[]);
   const [target, setTarget] = useState(initialProfile || user.id);
   const [listTarget, setListTarget] = useState(user.id);
   const [me, setMe] = useState(null);
@@ -204,6 +218,14 @@ export default function Friends({ user, sessions = [], initialProfile }) {
   const [editor, setEditor] = useState(null);
   const [editingPost, setEditingPost] = useState(null);
   const requestKey = JSON.stringify([user.id,view,target,listTarget,query,offset]);
+  useEffect(()=>{
+    let live=true;
+    setBadges([]);
+    if(view!=='search' && view!=='profile')return;
+    community('list').then(d=>{if(live)setPairs(d)}).catch(e=>{if(live)setError(e.message)});
+    if(view==='profile')community('badges',{id:target}).then(d=>{if(live)setBadges(d)}).catch(()=>{});
+    return()=>{live=false}
+  },[view,target,revision]);
   const open = id => { setTarget(id); setOffset(0); setEditor(null); setView('profile'); };
   const switchView = (v, id = user.id) => { setOffset(0); setEditor(null); setListTarget(id); setView(v); };
   useEffect(() => {
@@ -216,8 +238,12 @@ export default function Friends({ user, sessions = [], initialProfile }) {
         setMe(current);
         if (!current.profile) { setPayload(null); setLoadedKey(requestKey); return; }
         const args = view === 'search' ? { query } : view === 'profile' ? { user_id: target, offset } : view === 'feed' ? { offset } : { user_id: listTarget };
-        const [result, followed, pending] = await Promise.all([socialRead(view, args), view === 'feed' ? socialRead('following') : Promise.resolve([]), view === 'notifications' ? socialRead('requests') : Promise.resolve([])]);
+        const [result, followed, pending] = await Promise.all([view==='notifications'?inbox():socialRead(view, args), view === 'feed' ? socialRead('following') : Promise.resolve([]), view === 'notifications' ? socialRead('requests') : Promise.resolve([])]);
         if (!active) return;
+        if(view==='notifications'&&ios&&result.some(n=>!n.read_at&&n.kind==='achievement'&&!sessionStorage.getItem(n.id))){
+          result.filter(n=>n.kind==='achievement').forEach(n=>sessionStorage.setItem(n.id,'1'));
+          native.celebrate().catch(()=>{});
+        }
         setPayload(result); setLoadedKey(requestKey); setFollowing(followed); setRequests(pending);
         setMore((view === 'profile' ? result?.posts?.length : result?.length) === 50);
       } catch (e) { if (active) { setError(e.message); setPayload(null); setLoadedKey(requestKey); } }
@@ -234,16 +260,17 @@ export default function Friends({ user, sessions = [], initialProfile }) {
   };
   const renderPost = post => <Post key={post.id} post={post} me={user.id} open={open} mutate={mutate} busy={busy} onEdit={p=>{setEditingPost(p);setEditor('edit-post');}} />;
   const pager = (offset > 0 || more) && <div className="social-row">{offset > 0 && <button type="button" className="social-pill" onClick={() => setOffset(v => Math.max(0, v - 50))}>Previous</button>}{more && <button type="button" className="social-pill" onClick={() => setOffset(v => v + 50)}>Next</button>}</div>;
-  const invite = async () => { const url = 'https://stacked-poker.vercel.app'; try { if (navigator.share) await navigator.share({ title: 'Stacked', url }); else { await navigator.clipboard.writeText(url); setMessage('Invite link copied.'); } } catch(e) { if (e.name !== 'AbortError') setError('Could not share the link. Visit ' + url); } };
-  return <div className="page social-page">
+  return <div className="page social-page" onTouchStart={e=>{e.currentTarget.dataset.pull=window.scrollY<=0?e.touches[0].clientY:''}} onTouchEnd={e=>{
+    const y=e.currentTarget.dataset.pull;
+    if(view==='feed'&&y&&e.changedTouches[0].clientY-Number(y)>95){setOffset(0);setRevision(n=>n+1)}
+  }}>
     <header className="social-header">
       <div className="social-heading">
         {view !== 'feed' && !editor && <button type="button" className="social-icon social-back-icon" aria-label="Back to feed" onClick={() => switchView('feed')}>{icon('arrow-left')}</button>}
-        <h1 className="page-title">{editor === 'profile' ? 'Edit profile' : editor === 'edit-post' ? 'Edit post' : editor === 'share' ? 'New post' : view === 'profile' ? (target === user.id ? 'My profile' : 'Profile') : view === 'search' ? 'Find friends' : view === 'notifications' ? 'Activity' : view === 'following' ? 'Following' : view === 'followers' ? 'Followers' : view === 'blocked' ? 'Blocked accounts' : 'Friends'}</h1>
+        <h1 className="page-title">{editor === 'profile' ? 'Edit profile' : editor === 'edit-post' ? 'Edit post' : editor === 'share' ? 'New post' : view === 'profile' ? (target === user.id ? 'My profile' : 'Profile') : view === 'search' ? 'Find friends' : view === 'notifications' ? 'Activity' : view === 'following' ? 'Following' : view === 'followers' ? 'Followers' : view === 'blocked' ? 'Blocked accounts' : 'Feed'}</h1>
       </div>
       {me?.profile && !editor && <div className="social-header-actions">
         {view !== 'search' && <button type="button" className="social-icon" aria-label="Find friends" onClick={() => switchView('search')}>{icon('search')}</button>}
-        {view !== 'notifications' && <button type="button" className="social-icon" aria-label={'Notifications, ' + (me?.unread || 0) + ' unread'} onClick={() => switchView('notifications')}>{icon('bell')}{me?.unread > 0 && <span className="social-dot" />}</button>}
         {!(view === 'profile' && target === user.id) && <button type="button" className="social-icon social-my-avatar" aria-label="My profile" onClick={() => open(user.id)}><Avatar person={me.profile}/></button>}
       </div>}
     </header>
@@ -260,9 +287,9 @@ export default function Friends({ user, sessions = [], initialProfile }) {
         {Array.isArray(payload) && payload.length ? <div className="social-feed">{payload.map(renderPost)}</div> : <div className="social-empty"><span className="social-empty-icon">{icon('users')}</span><h2>Your feed starts here</h2><p>Follow friends to see the moments and sessions they share.</p><button className="social-pill primary" type="button" onClick={() => switchView('search')}>Find friends</button></div>}{pager}
       </>}
       {view === 'search' && <>
-        <button className="social-card social-invite" type="button" onClick={invite}>{icon('users-plus')} Invite friends {icon('chevron-right')}</button>
-        <h2>{query ? 'Search results' : 'Discover players'}</h2>
-        {(Array.isArray(payload) ? payload : []).map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/><FollowButton person={p} mutate={mutate} busy={busy}/></div>)}
+        <Discover {...{user,open,pairs,refresh}} Person={PersonLink}/>
+        <h2>{query ? 'Search results' : 'Suggested connections'}</h2>
+        {(Array.isArray(payload) ? payload : []).filter(p=>query||!pairs.some(x=>x.id===p.id)).map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/><Friendship person={p} {...{pairs,refresh}}/></div>)}
         {Array.isArray(payload) && !payload.length && <p className="social-muted">No matching social profiles.</p>}
       </>}
       {(view === 'following' || view === 'followers') && <>
@@ -274,6 +301,10 @@ export default function Friends({ user, sessions = [], initialProfile }) {
       {view === 'profile' && payload && (payload.profile ? <>
         <section className="social-card social-profile">
           <div className="social-row"><Avatar person={payload.profile} large/><div className="social-grow"><h2>{nameOf(payload.profile)}</h2>{payload.profile.display_name !== payload.profile.username && <p className="social-muted">{payload.profile.display_name}</p>}<div className="social-row social-counts"><button type="button" disabled={!payload.can_view} onClick={() => switchView('followers', target)}><strong>{payload.profile.followers ?? '—'}</strong><small>Followers</small></button><button type="button" disabled={!payload.can_view} onClick={() => switchView('following', target)}><strong>{payload.profile.following ?? '—'}</strong><small>Following</small></button></div></div></div>
+          {badges.map(b=><span className="social-pill" key={b}>★ {b}</span>)}
+          {target!==user.id&&<><Friendship person={payload.profile} {...{pairs,refresh}}/>
+          {pairs.some(p=>p.id===target&&p.state==='friends')&&<><InviteFriend user={user} friend={payload.profile}/><Compare key={target} me={me.profile} friend={payload.profile} Avatar={Avatar}/></>}
+          <button className="social-text-button" onClick={async()=>{const reason=window.prompt('Report player');if(reason)try{await community('report',{id:target,reason});setMessage('Report submitted')}catch(e){setError(e.message)}}}>Report player</button></>}
           {payload.profile.bio && <p className="social-caption">{payload.profile.bio}</p>}
           <div className="social-profile-actions">{target === user.id ? <button type="button" className="social-pill" onClick={() => setEditor('profile')}>Edit profile</button> : <FollowButton person={payload.profile} mutate={mutate} busy={busy}/>}
           <details className="social-menu"><summary aria-label="Profile options">•••</summary><div>{target === user.id ? <button type="button" onClick={() => switchView('blocked')}>Blocked accounts</button> : <button type="button" disabled={busy} onClick={async () => { if (window.confirm('Block this player?') && await mutate('block', { user_id: target })) switchView('feed'); }}>Block player</button>}</div></details></div>
@@ -284,7 +315,13 @@ export default function Friends({ user, sessions = [], initialProfile }) {
         <div className="social-row"><h2 className="social-grow">Activity</h2><button className="social-pill" type="button" disabled={busy} onClick={() => mutate('read_notifications')}>Mark all read</button></div>
         {requests.length > 0 && <h3>Follow requests</h3>}
         {requests.map(p => <div className="social-list-row social-row" key={p.id}><PersonLink person={p} open={open}/><button type="button" className="social-pill primary" disabled={busy} onClick={() => mutate('accept', { user_id: p.id })}>Accept</button><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('decline', { user_id: p.id })}>Decline</button></div>)}
-        {(Array.isArray(payload) ? payload : []).map(n => <div className={'social-list-row social-row' + (!n.read_at ? ' unread' : '')} key={n.id}>{n.actor && <PersonLink person={n.actor} open={open}/>}<span className="social-grow">{events[n.kind]}<small className="social-muted social-block">{dateText(n.created_at)}</small></span></div>)}
+        {(Array.isArray(payload) ? payload : []).map(n => <div className={'social-list-row social-row' + (!n.read_at ? ' unread' : '')} key={n.id}>{n.actor && <PersonLink person={n.actor} open={open}/>}<span className="social-grow"><button className={n.kind==='achievement'?'award':''} onClick={async()=>{
+          try{await community('read',{id:n.id});
+            if(n.kind==='invite')goGroup(null);else if(n.group)goGroup(n.group);
+            else if(n.kind==='friend')switchView('search');
+            else if(n.actor)open(n.actor.id)
+          }catch(e){setError(e.message)}
+        }}>{events[n.kind]} {n.label}</button><small className="social-muted social-block">{dateText(n.created_at)}</small></span>{['read','dismiss'].map(a=>a==='read'&&n.read_at?null:<button key={a} className="social-pill" onClick={()=>community(a,{id:n.id}).then(()=>setRevision(v=>v+1)).catch(e=>setError(e.message))}>{a==='read'?'Read':'Delete'}</button>)}</div>)}
         {!requests.length && Array.isArray(payload) && !payload.length && <p className="social-muted">No new activity.</p>}
       </>}
       {view === 'blocked' && <><h2>Blocked players</h2>{(Array.isArray(payload) ? payload : []).map(p => <div className="social-list-row social-row" key={p.id}><strong className="social-grow">{nameOf(p)}</strong><button type="button" className="social-pill" disabled={busy} onClick={() => mutate('unblock', { user_id: p.id })}>Unblock</button></div>)}{!payload?.length && <p className="social-muted">No blocked players.</p>}</>}

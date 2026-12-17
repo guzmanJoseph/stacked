@@ -1,3 +1,4 @@
+import PrivacyControls from './PrivacyControls';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import './Settings.css';
@@ -22,7 +23,7 @@ export default function Settings({
   const currentUsername =
     profileUsername || user?.user_metadata?.username ||
     user?.user_metadata?.display_name ||
-    email.split('@')[0];
+    ('Player_'+user.id.slice(0,8));
 
   const [username, setUsername] =
     useState(currentUsername);
@@ -247,6 +248,7 @@ export default function Settings({
 
       {/* PROFILE SETTINGS */}
 
+      <PrivacyControls key={user.id}/>
       <section className="settings-section">
         <div className="settings-section-label">
           PROFILE

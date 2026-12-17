@@ -31,3 +31,14 @@
 .rank-loading{display:grid;gap:12px}.rank-loading div{height:100px;background:var(--card);border-radius:14px;animation:rank-pulse 1.4s infinite alternate}.rank-loading div+div{height:160px}@keyframes rank-pulse{to{opacity:.4}}@media(prefers-reduced-motion:reduce){.rank-loading div{animation:none}}
 .rank-page button:focus-visible,.rank-period:focus-within{outline:2px solid var(--green);outline-offset:2px}.rank-page button:disabled{opacity:.6}
 @media(max-width:360px){.rank-row{gap:6px;padding-inline:4px}.rank-avatar{flex-basis:32px;height:32px}.rank-value strong{font-size:13px}.rank-toolbar>strong{font-size:12px}}
+.podium,.segments{display:flex;gap:5px;align-items:flex-end;margin:14px 0}
+.segments{background:var(--card);border-radius:16px;padding:4px;align-items:stretch}
+.segments button,.podium button{flex:1;min-width:0;min-height:44px;color:inherit;border-radius:13px;font-weight:600;font-size:.82rem;overflow-wrap:anywhere}
+.segments [aria-pressed=true]{background:var(--green-dim);color:var(--green)}
+.podium button{display:grid;justify-items:center;align-items:center;background:var(--card);padding:12px 3px;gap:6px;border-bottom:2px solid currentColor;color:#c5c8cd}
+.podium button[data-place="1"]{color:var(--gold);padding-bottom:26px;background:linear-gradient(#ffbf3c14,var(--card))}
+.podium [data-place="1"] .rank-avatar{height:54px;width:54px}
+.podium [data-place="2"]{order:-1}
+.podium [data-place="3"]{color:#d99465}
+.podium strong{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:white}
+.rank-value{overflow-wrap:anywhere}

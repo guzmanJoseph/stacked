@@ -1,3 +1,4 @@
+import {disclosure} from './pages/PrivacyControls';
 import { useState } from "react";
 import { supabase } from "./supabaseClient";
 
@@ -23,6 +24,7 @@ export default function Auth() {
       const { error } = await supabase.auth.signUp({
         email,
         password,
+        options: {data:{ranking_notice:'v1'}},
       });
 
       setMessage(
@@ -132,6 +134,7 @@ export default function Auth() {
             />
           </div>
 
+          {isSignUp && <p className="social-muted">New accounts appear on leaderboards by default. {disclosure}</p>}
           <button
             type="submit"
             className="auth-primary-btn"

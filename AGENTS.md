@@ -1,0 +1,1 @@
+Read PROJECT_CONTEXT.md and PROGRESS.md. Keep stacked.io and existing account and financial data intact. Never deploy, push migrations or send messages as part of testing. Use isolated synthetic fixtures. Run CI=true npm test -- --watchAll=false --runInBand and npm run build. Review SQL grants and test with independent authenticated roles before release.

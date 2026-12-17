@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 
 export default function PastGames({ games }) {
+  const [query,search]=useState('');
   const [copiedGameId, setCopiedGameId] =
     useState(null);
 
@@ -118,8 +119,9 @@ export default function PastGames({ games }) {
         </div>
       </div>
 
+      <input type="search" aria-label="Find a completed game" placeholder="Search completed games" className="form-input" value={query} onChange={e=>search(e.target.value)}/>
       <div className="past-games-list">
-        {games.map((game) => {
+        {games.filter(game=>(game.game_name||'').toLowerCase().includes(query.toLowerCase())).map((game) => {
           const shareLink =
             getShareLink(game);
 

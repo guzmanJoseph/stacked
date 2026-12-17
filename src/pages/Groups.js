@@ -1,3 +1,6 @@
+import Club,{Invitation,invite} from './Club';
+import {today,fmt} from '../utils/calc';
+import {club,board} from '../services/social';
 import React, {
   useCallback,
   useEffect,
@@ -7,7 +10,28 @@ import React, {
 import { supabase } from '../supabaseClient';
 import './Dashboard.css';
 
-export default function Groups({ user }) {
+function GroupPreview({id,user}){
+ const [details,set]=useState();
+ useEffect(()=>{
+  let live=true;
+  Promise.all([club('info',{group:id}),board('groups',id,'month','total_profit')]).then(([info,rows])=>{
+   if(live)set({...info,rank:rows.find(r=>r.user_id===user.id)?.rank})
+  }).catch(()=>{if(live)set(null)});
+  return()=>{live=false}
+ },[id,user.id]);
+ if(!details)return null;
+ return <span className="group-meta">
+  {details.members.slice(0,3).map(m=>m.avatar?<img className="mini-avatar" key={m.id} alt="" referrerPolicy="no-referrer" src={m.avatar}/>:null)}
+  {details.members.length} members {details.rank&&' · #'+details.rank+' this month'} {details.unread>0&&' · '+details.unread+' unread'}
+  {details.next&&<small>Next · {new Date(details.next).toLocaleDateString()}</small>}
+ </span>
+}
+
+export default function Groups({ user,initialGroup,open,sessions=[] }) {
+  const [pending,setPending]=useState([]);
+  const [mode,show]=useState('');
+  const [selected,select]=useState(initialGroup);
+  const [link,preview]=useState();
   const [groupName, setGroupName] =
     useState('');
 
@@ -17,14 +41,15 @@ export default function Groups({ user }) {
   const [groups, setGroups] =
     useState([]);
 
-  const [groupProfitMap, setGroupProfitMap] =
-    useState({});
+  const groupProfitMap=React.useMemo(()=>{
+    const totals={};
+    const cutoff=today();
+    for(const row of sessions){
+      if(row.group_id&&row.date<=cutoff)totals[row.group_id]=(totals[row.group_id]||0)+Number(row.pnl);
+    }
+    return totals
+  },[sessions]);
 
-  const [loadingProfits, setLoadingProfits] =
-    useState(false);
-
-
-  // =========================================
   // LOAD GROUPS
   // =========================================
 
@@ -41,6 +66,7 @@ export default function Groups({ user }) {
           id,
           name,
           owner_id,
+          member_invites,portrait,
           created_at
         )
         `
@@ -57,6 +83,7 @@ export default function Groups({ user }) {
     }
 
     setGroups(data || []);
+    try{setPending(await club('pending'))}catch(e){window.alert(e.message)}
   }, [user?.id]);
 
 
@@ -66,270 +93,20 @@ export default function Groups({ user }) {
 
 
   // =========================================
-  // LOAD PROFIT FOR EACH GROUP
-  // =========================================
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    if (groups.length === 0) {
-      setGroupProfitMap({});
-      return;
-    }
-
-    async function loadGroupProfits() {
-      setLoadingProfits(true);
-
-      const groupIds = groups.map(
-        (item) => item.group_id
-      );
-
-      /*
-        Only load THIS user's sessions
-        that belong to one of their groups.
-      */
-
-      const { data, error } = await supabase
-        .from('poker_sessions')
-        .select(
-          'group_id, pnl'
-        )
-        .eq(
-          'user_id',
-          user.id
-        )
-        .in(
-          'group_id',
-          groupIds
-        );
-
-      if (error) {
-        console.error(
-          'Load group profits error:',
-          error
-        );
-
-        setLoadingProfits(false);
-
-        return;
-      }
-
-      /*
-        Build:
-
-        {
-          groupId1: 250,
-          groupId2: -75,
-          groupId3: 500
-        }
-      */
-
-      const profitMap = {};
-
-      groupIds.forEach((groupId) => {
-        profitMap[groupId] = 0;
-      });
-
-      (data || []).forEach((session) => {
-        if (!session.group_id) return;
-
-        if (
-          profitMap[session.group_id] ===
-          undefined
-        ) {
-          profitMap[session.group_id] = 0;
-        }
-
-        profitMap[session.group_id] +=
-          Number(session.pnl || 0);
-      });
-
-      setGroupProfitMap(profitMap);
-
-      setLoadingProfits(false);
-    }
-
-    loadGroupProfits();
-  }, [groups, user?.id]);
-
-
-  // =========================================
   // CREATE GROUP
   // =========================================
 
-  async function createGroup() {
-    const trimmedName =
-      groupName.trim();
-
-    if (!trimmedName) return;
-
-    const {
-      data: newGroup,
-      error,
-    } = await supabase
-      .from('groups')
-      .insert({
-        name: trimmedName,
-        owner_id: user.id,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error(
-        'Create group error:',
-        error
-      );
-
-      alert(error.message);
-
-      return;
-    }
-
-    const {
-      error: memberError,
-    } = await supabase
-      .from('group_members')
-      .insert({
-        group_id: newGroup.id,
-        user_id: user.id,
-        role: 'owner',
-      });
-
-    if (memberError) {
-      console.error(
-        'Create membership error:',
-        memberError
-      );
-
-      alert(memberError.message);
-
-      return;
-    }
-
-    setGroupName('');
-
-    await loadGroups();
+  async function createGroup(){
+    if(!groupName.trim())return;
+    try{
+      const {id}=await club('create',{name:groupName.trim()});
+      await loadGroups();select(id);show('');setGroupName('');
+    }catch(e){window.alert(e.message)}
+  }
+  function joinGroup(){
+    if(joinGroupId.trim())preview({kind:'join',value:joinGroupId.trim()})
   }
 
-
-  // =========================================
-  // JOIN GROUP
-  // =========================================
-
-  async function joinGroup() {
-    const groupId =
-      joinGroupId.trim();
-
-    if (!groupId) return;
-
-    const {
-      data: existingMembership,
-    } = await supabase
-      .from('group_members')
-      .select('group_id')
-      .eq(
-        'group_id',
-        groupId
-      )
-      .eq(
-        'user_id',
-        user.id
-      )
-      .maybeSingle();
-
-    if (existingMembership) {
-      alert(
-        'You are already in this group.'
-      );
-
-      setJoinGroupId('');
-
-      return;
-    }
-
-    const { error } = await supabase
-      .from('group_members')
-      .insert({
-        group_id: groupId,
-        user_id: user.id,
-        role: 'member',
-      });
-
-    if (error) {
-      console.error(
-        'Join group error:',
-        error
-      );
-
-      alert(
-        'Could not join this group. Check the group code and try again.'
-      );
-
-      return;
-    }
-
-    setJoinGroupId('');
-
-    await loadGroups();
-  }
-
-
-  // =========================================
-  // COPY INVITE LINK
-  // =========================================
-
-  async function copyInviteLink(
-    groupId
-  ) {
-    /*
-      Use your public site instead of
-      window.location.origin so this also
-      works inside the Capacitor iPhone app.
-    */
-
-    const inviteLink =
-      `https://stacked-poker.vercel.app/join/${groupId}`;
-
-    try {
-      await navigator.clipboard.writeText(
-        inviteLink
-      );
-
-      alert(
-        'Group invite link copied!'
-      );
-    } catch (error) {
-      console.error(
-        'Copy invite link error:',
-        error
-      );
-
-      alert(
-        'Could not copy the invite link.'
-      );
-    }
-  }
-
-
-  // =========================================
-  // FORMAT PROFIT
-  // =========================================
-
-  function formatProfit(amount) {
-    const value =
-      Number(amount || 0);
-
-    const sign =
-      value > 0
-        ? '+'
-        : '';
-
-    return `${sign}$${value.toFixed(2)}`;
-  }
-
-
-  // =========================================
   // ENTER KEY SUPPORT
   // =========================================
 
@@ -351,6 +128,9 @@ export default function Groups({ user }) {
   // RENDER
   // =========================================
 
+  const current=groups.find(m=>m.group_id===selected);
+  if(link)return <Invitation link={link} done={async id=>{if(!id&&link.kind==='invite')try{await club('decline',{token:link.value})}catch(e){window.alert(e.message);return}preview(null);await loadGroups();if(id){select(id);show('')}}}/>;
+  if(current)return <Club item={current} user={user} open={open} close={()=>{select(null);loadGroups()}}/>;
   return (
     <div className="page">
       {/* HEADER */}
@@ -373,12 +153,14 @@ export default function Groups({ user }) {
           CREATE / JOIN
       ===================================== */}
 
-      <div className="group-action-grid">
+      <div className="segments">{['Create Group','Join Group','Pending invitations'].map(label=><button key={label} aria-pressed={mode===label} onClick={()=>show(mode===label?'':label)}>{label}</button>)}</div>
+      <div>
 
 
+        {mode==='Pending invitations'&&(pending.length?pending.map(p=><button key={p.token} className="social-pill" onClick={()=>preview({kind:'invite',value:p.token})}>{p.name}</button>):<p>No pending invitations.</p>)}
         {/* CREATE GROUP */}
 
-        <div className="group-action-card">
+        {mode==='Create Group'&&<div className="group-action-card">
           <div className="group-action-header">
             <span className="stat-label">
               Create Group
@@ -412,12 +194,8 @@ export default function Groups({ user }) {
           >
             Create Group
           </button>
-        </div>
-
-
-        {/* JOIN GROUP */}
-
-        <div className="group-action-card">
+        </div>}
+        {mode==='Join Group'&&<div className="group-action-card">
           <div className="group-action-header">
             <span className="stat-label">
               Join Group
@@ -451,7 +229,7 @@ export default function Groups({ user }) {
           >
             Join Group
           </button>
-        </div>
+        </div>}
       </div>
 
 
@@ -499,13 +277,13 @@ export default function Groups({ user }) {
                 className="group-card"
                 key={item.group_id}
               >
-                <div className="group-card-main">
-                  <div className="group-icon">
+                <button type="button" className="group-card-main" onClick={()=>select(item.group_id)}>
+                  {group?.portrait?<img alt="" className="group-icon" src={group.portrait} referrerPolicy="no-referrer"/>:<div className="group-icon">
                     <i
                       className="ti ti-users"
                       aria-hidden="true"
                     />
-                  </div>
+                  </div>}
 
                   <div className="group-card-info">
                     <span className="group-name">
@@ -514,14 +292,9 @@ export default function Groups({ user }) {
                     </span>
 
                     <span className="group-meta">
-                      {item.role === 'owner'
-                        ? 'Owner'
-                        : 'Member'}
-                    </span>
+                      {item.role}</span><GroupPreview id={item.group_id} user={user}/>
                   </div>
-                </div>
-
-
+                </button>
                 {/* GROUP PROFIT */}
 
                 <div className="group-card-right">
@@ -534,11 +307,7 @@ export default function Groups({ user }) {
                         : ''
                     }`}
                   >
-                    {loadingProfits
-                      ? '...'
-                      : formatProfit(
-                          profit
-                        )}
+                    {fmt(profit)}
                   </span>
 
                   <span className="group-profit-label">
@@ -549,15 +318,13 @@ export default function Groups({ user }) {
 
                 {/* INVITE */}
 
-                <button
+                {(item.role!=='member'||group?.member_invites)&&<button
                   className="group-copy-btn"
                   type="button"
                   onClick={() =>
-                    copyInviteLink(
-                      item.group_id
-                    )
+                    invite(group)
                   }
-                  title="Copy group invite link"
+                  title="Share invitation"
                 >
                   <i
                     className="ti ti-link"
@@ -567,7 +334,7 @@ export default function Groups({ user }) {
                   <span>
                     Invite
                   </span>
-                </button>
+                </button>}
               </div>
             );
           })}

@@ -10,7 +10,7 @@ export default function GameSelector({
   return (
     <div className="game-selector">
       <label>
-        Game
+        Open games · {games.length}
 
         <select
           value={selectedGameId || ''}
@@ -23,7 +23,7 @@ export default function GameSelector({
               key={game.id}
               value={game.id}
             >
-              {game.game_name}
+              {game.game_name} {game.created_at && " · "+new Date(game.created_at).toLocaleDateString()}
             </option>
           ))}
         </select>

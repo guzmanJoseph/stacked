@@ -4,6 +4,8 @@ import { today } from '../utils/calc';
 import { supabase } from '../supabaseClient';
 
 export default function AddModal({ user, onSubmit, onClose, initialBet }) {
+  const [venue,setVenue]=useState(initialBet?.location||'');
+  const [mode,setMode]=useState(initialBet?.play_mode||'');
   const [opp, setOpp] = useState(initialBet?.opp || '');
   const [buyin, setBuyin] = useState(initialBet?.buyin || '');
   const [cashout, setCashout] = useState(initialBet?.cashout || '');
@@ -36,6 +38,8 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
     try {
       await onSubmit({
       type: 'poker',
+      location: venue.trim() || null,
+      ...(mode || initialBet?.play_mode ? { play_mode: mode || null } : {}),
       opp: opp.trim() || 'Poker session',
       buyin: Number(buyin),
       cashout: Number(cashout),
@@ -55,6 +59,8 @@ export default function AddModal({ user, onSubmit, onClose, initialBet }) {
         <div className="modal-handle" />
         <h2 className="modal-title">Add poker session</h2>
 
+        <Field label="Private location"><input className="form-input" maxLength={120} value={venue} onChange={e=>setVenue(e.target.value)}/></Field>
+        <Field label="Play"><select className="form-input" value={mode} onChange={e=>setMode(e.target.value)}><option value="">Unspecified</option><option>Live</option><option>Online</option></select></Field>
         <Field label="Notes / opponent">
           <input
             className="form-input"
